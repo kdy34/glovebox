@@ -17,13 +17,17 @@ These are instructions for Claude Code working in this repo.
 ## Commands
 
 ```bash
+# one command: Docker, Supabase, functions serve, simulator, Metro, app
+cd app && npm run dev                    # ./scripts/dev-up.sh; sign-in codes at http://127.0.0.1:54324
+cd app && npm run dev:down               # ./scripts/dev-down.sh: stops Metro, functions serve, supabase stop
+
 # app
 cd app && ./scripts/bootstrap.sh        # first time; commit package-lock.json afterwards
 npm run typecheck && npm run lint && npm test
 npx expo run:ios                         # dev build (document scanner needs a real device)
 
 # domain tests only (fast, no RN)
-cd app && npx tsx --test __tests__/domain/*.test.ts
+cd app &&  npx tsx --test __tests__/domain/*.test.ts
 
 # database
 supabase start && supabase db reset      # migrations + seed

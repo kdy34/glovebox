@@ -34,6 +34,19 @@ cd app && npm test                   # domain unit tests must pass
 npx expo run:ios                     # dev build on simulator (VisionKit needs a real device for scanning)
 ```
 
+### One command (after the first setup above)
+
+```bash
+cd app && npm run dev        # = ./scripts/dev-up.sh
+```
+
+`dev-up.sh` warns if less than 15 GB is free, starts Docker Desktop if needed, runs `supabase start`, restarts `supabase functions serve --env-file supabase/.env.local` in the background (log: `/tmp/glovebox-functions.log`; it only warns when `GEMINI_API_KEY` is missing), boots the newest iPhone simulator (override with `GLOVEBOX_SIM="iPhone 17"`), builds and installs the dev build if it isn't on that simulator yet, starts Metro in the background (log: `/tmp/glovebox-metro.log`) and launches the app. It prints:
+
+- Mailpit, where local sign-in codes arrive: http://127.0.0.1:54324
+- Supabase Studio: http://127.0.0.1:54323
+
+Stop everything with `cd app && npm run dev:down` (= `./scripts/dev-down.sh`: stops Metro and functions serve, then `supabase stop`; Docker and the simulator stay up).
+
 Secrets live in `supabase/.env.local` (never committed). Put the same values in the hosted project with `supabase secrets set`:
 
 ```
