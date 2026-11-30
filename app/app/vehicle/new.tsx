@@ -90,7 +90,10 @@ export default function NewVehicle() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <Screen scroll>
+      <Screen
+        scroll
+        footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending || decoding} />}
+      >
         <TextField
           label={tr('vehicle.vinLabel')}
           hint={decoding ? tr('vehicle.vinDecoding') : tr('vehicle.vinHint')}
@@ -166,11 +169,6 @@ export default function NewVehicle() {
           options={FUEL_TYPES.map((f) => ({ value: f, label: tr(`vehicle.fuel.${f}`) }))}
         />
 
-        <Button
-          title={tr('common.save')}
-          onPress={() => void handleSave()}
-          loading={isPending || decoding}
-        />
       </Screen>
     </KeyboardAvoidingView>
   );

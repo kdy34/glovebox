@@ -111,7 +111,8 @@ start_metro() {
     return
   fi
   say "Metro (logs: $METRO_LOG)"
-  CI=1 nohup npx expo start --dev-client --port $METRO_PORT >"$METRO_LOG" 2>&1 </dev/null &
+  # not CI=1: that turns off file watching, so edits would never fast-refresh
+  nohup npx expo start --dev-client --port $METRO_PORT >"$METRO_LOG" 2>&1 </dev/null &
   echo $! >"$METRO_PID"
   for _ in $(seq 1 60); do
     curl -fs "http://127.0.0.1:$METRO_PORT/status" 2>/dev/null | grep -q running && break

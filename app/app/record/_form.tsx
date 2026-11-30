@@ -334,7 +334,10 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <Screen scroll>
+      <Screen
+        scroll
+        footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending} />}
+      >
         {header}
         {draft ? (
           <Card>
@@ -517,8 +520,6 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
           style={{ minHeight: 72, textAlignVertical: 'top' }}
           accessibilityLabel={tr('record.notesLabel')}
         />
-
-        <Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending} />
 
         {recordId && (
           <>

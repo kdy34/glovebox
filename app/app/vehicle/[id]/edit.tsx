@@ -151,7 +151,10 @@ export default function EditVehicle() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <Screen scroll>
+      <Screen
+        scroll
+        footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending || decoding} />}
+      >
         <TextField
           label={tr('vehicle.vinLabel')}
           value={vin}
@@ -261,12 +264,6 @@ export default function EditVehicle() {
         {vehicle && rules.length > 0 && showsElectricNotice(parseFuelType(vehicle.fuel_type), fuel) ? (
           <Text variant="footnote" color="textMuted" accessibilityLiveRegion="polite">{tr('vehicle.electricNotice')}</Text>
         ) : null}
-
-        <Button
-          title={tr('common.save')}
-          onPress={() => void handleSave()}
-          loading={isPending || decoding}
-        />
 
         <Divider />
 

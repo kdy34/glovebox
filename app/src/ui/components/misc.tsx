@@ -7,7 +7,12 @@ import type { ColorToken } from '../tokens';
 import { Button } from './Button';
 import { Text } from './Text';
 
-export function Screen({ children, scroll = true, ...rest }: { children: ReactNode; scroll?: boolean } & ScrollViewProps) {
+/**
+ * `footer` (T113): the screen's primary action, pinned below the scroll view so it is always
+ * reachable; it sits above the bottom safe area, and a parent KeyboardAvoidingView lifts it above
+ * the keyboard.
+ */
+export function Screen({ children, scroll = true, footer, ...rest }: { children: ReactNode; scroll?: boolean; footer?: ReactNode } & ScrollViewProps) {
   const t = useTheme();
   const content = scroll ? (
     <ScrollView
@@ -20,7 +25,19 @@ export function Screen({ children, scroll = true, ...rest }: { children: ReactNo
   ) : (
     <View style={{ flex: 1, padding: t.spacing.lg, gap: t.spacing.lg }}>{children}</View>
   );
-  return <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: t.colors.bg }}>{content}</SafeAreaView>;
+  return (
+    <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: t.colors.bg }}>
+      {content}
+      {footer ? (
+        <View style={{
+          paddingHorizontal: t.spacing.lg, paddingTop: t.spacing.sm, paddingBottom: t.spacing.sm,
+          gap: t.spacing.sm, borderTopWidth: 1, borderTopColor: t.colors.border, backgroundColor: t.colors.bg,
+        }}>
+          {footer}
+        </View>
+      ) : null}
+    </SafeAreaView>
+  );
 }
 
 type ChipTone = 'neutral' | 'accent' | 'success' | 'danger';
