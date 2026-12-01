@@ -4,6 +4,7 @@
 // gives a date and the app asks for a reading (US3 AS2). Distances are in the vehicle's unit.
 import { addDays, dateAtOdometer, odometerOn, type Projection } from './projection';
 import { daysBetween } from './odometer';
+import { toLocalDate } from './dates';
 
 export interface RuleState {
   interval_miles: number | null;
@@ -52,7 +53,7 @@ export function addMonths(date: string, months: number): string {
 export function computeDue(rule: RuleState, ctx: DueContext): Due | null {
   if (!rule.is_active) return null;
   // Never done: count from when the rule was created and from the latest reading.
-  const baseOn = rule.last_done_on ?? rule.created_at.slice(0, 10);
+  const baseOn = rule.last_done_on ?? toLocalDate(rule.created_at);
   const baseOdo = rule.last_done_odometer ?? (rule.last_done_on ? null : ctx.latestOdometer);
 
   const timeDueOn = rule.interval_months ? addMonths(baseOn, rule.interval_months) : null;

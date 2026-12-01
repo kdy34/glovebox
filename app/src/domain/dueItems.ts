@@ -3,6 +3,7 @@
 import { latestIncluded, type DistanceUnit, type Reading } from './odometer';
 import { projectMileage } from './projection';
 import { compareUrgency, computeDue, notificationDay, type Due, type RuleState } from './reminders';
+import { todayLocal } from './dates';
 
 export interface VehicleLike { id: string; status: string; odometer_unit: string }
 export interface RuleLike extends RuleState { id: string; vehicle_id: string }
@@ -50,12 +51,9 @@ export interface PlannedNotification {
   fireAt: Date;
 }
 
-const localDate = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /** One notification per rule at 09:00 local on its notification day, soonest first, future only. */
 export function planNotifications(items: readonly DueItem<VehicleLike, RuleLike>[], now: Date): PlannedNotification[] {
-  const today = localDate(now);
+  const today = todayLocal(now);
   const out: PlannedNotification[] = [];
   for (const { rule, vehicle, due } of items) {
     const day = notificationDay(due, rule.lead_days, today);

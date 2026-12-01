@@ -22,7 +22,8 @@ const toUnit = (value: number, from: DistanceUnit, to: DistanceUnit) => {
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  // A date-only value at UTC midnight: read it back in UTC (T118: no toISOString dates).
+  return `${String(d.getUTCFullYear()).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
 export function projectMileage(readings: readonly Reading[], today: string, unit: DistanceUnit): Projection | null {

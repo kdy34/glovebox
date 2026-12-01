@@ -18,6 +18,7 @@ import { Button, Card, DateField, Divider, MoneyField, Screen, Text, TextField }
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
 import { newId } from '@/data/ids';
+import { todayLocal } from '@/domain/dates';
 
 /** A record that starts from a receipt scan (T057). */
 export interface ReceiptContext {
@@ -148,7 +149,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
   const { data: vehicleRecords = [] } = useRecords(receipt ? vehicleId : '');
   const draft = receipt?.draft ?? null;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
 
   // Form state
   // A receipt draft seeds the initial state (it is known at mount).

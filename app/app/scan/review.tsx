@@ -14,6 +14,7 @@ import { newId } from '@/data/ids';
 import { discardReceipt } from '@/services/receipts';
 import { Button, Card, Screen, Text } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
+import { todayLocal } from '@/domain/dates';
 
 function ReceiptPreview({ uri, mimeType }: { uri: string; mimeType: string }) {
   const t = useTheme();
@@ -63,7 +64,7 @@ export default function ScanReview() {
   const session = getScanSession(key);
   const draft = useMemo(() => {
     if (!session?.extraction) return null;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocal();
     return draftToForm(session.extraction.draft, session.extraction.lowConfidenceFields, { today, newId });
   }, [session]);
 

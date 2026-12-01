@@ -9,6 +9,7 @@ import type { OdometerRow } from '@/data/types';
 import { Button, DateField, Screen, Text, TextField } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
+import { todayLocal } from '@/domain/dates';
 
 export default function NewOdometer() {
   const { vehicleId } = useLocalSearchParams<{ vehicleId: string }>();
@@ -18,7 +19,7 @@ export default function NewOdometer() {
   const { data: readings = [] } = useOdometerReadings(vehicleId ?? '');
   const { mutateAsync: saveReading, isPending } = useSaveOdometerReading();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
   const [value, setValue] = useState('');
   const [date, setDate] = useState(today);
   const [warning, setWarning] = useState<string | null>(null);
