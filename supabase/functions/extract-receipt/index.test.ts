@@ -311,6 +311,31 @@ test('provider error → 503 provider_error, refunded', async () => {
   assertFalse(r.text.includes('http 500'), 'provider details are not echoed');
 });
 
+// T114 — a failed extraction leaves one diagnosable log line: no key, no image, no model text.
+test('provider error is logged with extraction id, HTTP and Google status; no key or image', async () => {
+  const receipt = await addReceipt(A, vehicleA);
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  try {
+    const m = mockProvider(() => Promise.reject(new ProviderError('provider_error', 'http 400 INVALID_ARGUMENT', { httpStatus: 400, googleStatus: 'INVALID_ARGUMENT' })));
+    await call({ provider: m.provider, config: cfg() }, { attachment_id: receipt.id, vehicle_id: vehicleA });
+  } finally {
+    console.error = orig;
+  }
+  const row = await lastExtraction(receipt.id);
+  const line = lines.find((l) => l.includes('extract-receipt'));
+  assert(line, 'a log line is written');
+  const entry = JSON.parse(line.slice(line.indexOf('{')));
+  assertEquals(entry.event, 'extract-receipt.failed');
+  assertEquals(entry.extraction_id, row.id);
+  assertEquals(entry.kind, 'provider_error');
+  assertEquals(entry.http_status, 400);
+  assertEquals(entry.google_status, 'INVALID_ARGUMENT');
+  assertEquals(typeof entry.latency_ms, 'number');
+  assertFalse(/api[_-]?key|base64|inlineData/i.test(line), 'no key or image in the log');
+});
+
 // ─── config, quota, kill switch ────────────────────────────────────────────
 test('ai disabled → 503 ai_disabled, nothing consumed', async () => {
   const receipt = await addReceipt(A, vehicleA);

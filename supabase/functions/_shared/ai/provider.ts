@@ -30,9 +30,24 @@ export interface AiProvider {
  */
 export type ProviderErrorKind = 'timeout' | 'provider_error' | 'invalid_output';
 
+/** Diagnostics for logs (T114). Never the key, the image or model text. */
+export interface ProviderErrorInfo {
+  httpStatus?: number;
+  /** Google's `error.status`, e.g. INVALID_ARGUMENT, PERMISSION_DENIED, RESOURCE_EXHAUSTED. */
+  googleStatus?: string;
+  /** Google's ErrorInfo `reason`, e.g. API_KEY_INVALID. */
+  reason?: string;
+}
+
 export class ProviderError extends Error {
-  constructor(public readonly kind: ProviderErrorKind, detail = '') {
+  readonly httpStatus?: number;
+  readonly googleStatus?: string;
+  readonly reason?: string;
+  constructor(public readonly kind: ProviderErrorKind, detail = '', info: ProviderErrorInfo = {}) {
     super(detail ? `${kind}: ${detail}` : kind);
     this.name = 'ProviderError';
+    this.httpStatus = info.httpStatus;
+    this.googleStatus = info.googleStatus;
+    this.reason = info.reason;
   }
 }

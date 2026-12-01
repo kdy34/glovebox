@@ -64,6 +64,9 @@ export type ExtractionLineItem = z.infer<typeof LineItemDraft>;
 // Gemini's responseSchema takes an OpenAPI 3.0 subset: upper-case single `type`,
 // `nullable`, string-only `enum`, counts as strings, no $ref/const/additionalProperties.
 // It steers generation only; ReceiptExtractionDraft above is the real check.
+// T114: it carries structure only (types, nullability, enums, required, ordering). String lengths,
+// patterns, numeric bounds and item counts made Gemini reject it with 400 INVALID_ARGUMENT
+// ("too many states for serving"); Zod still enforces every one of them on the output.
 type J = Record<string, unknown>;
 
 function toGemini(node: J): J {
@@ -91,10 +94,6 @@ function toGemini(node: J): J {
   const t = types[0] ?? (node.properties ? 'object' : node.items ? 'array' : 'string');
   out.type = t.toUpperCase();
   if (nullable) out.nullable = true;
-  for (const k of ['minimum', 'maximum', 'minLength', 'maxLength', 'pattern'] as const) if (k in node) out[k] = node[k];
-  if ('exclusiveMinimum' in node && !('minimum' in node)) out.minimum = node.exclusiveMinimum;
-  if ('minItems' in node) out.minItems = String(node.minItems);
-  if ('maxItems' in node) out.maxItems = String(node.maxItems);
   if (node.properties) {
     const props = node.properties as Record<string, J>;
     out.properties = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, toGemini(v)]));

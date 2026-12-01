@@ -11,6 +11,10 @@ function base64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
+interface GoogleErrorBody {
+  error?: { code?: number; status?: string; message?: string; details?: { reason?: string }[] };
+}
+
 interface GeminiResponse {
   promptFeedback?: { blockReason?: string };
   candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[];
@@ -46,8 +50,17 @@ export function createGeminiProvider(opts: { apiKey: string; model: string; fetc
         throw new ProviderError('provider_error', 'network');
       }
       if (!res.ok) {
-        await res.body?.cancel();
-        throw new ProviderError('provider_error', `http ${res.status}`);
+        // Google's error envelope: { error: { code, status, message, details: [{ reason }] } }.
+        // Its message describes the request (model, schema, quota), never the image.
+        const err = ((await res.json().catch(() => null)) as GoogleErrorBody | null)?.error;
+        const googleStatus = typeof err?.status === 'string' ? err.status : undefined;
+        const reason = err?.details?.find((d) => typeof d?.reason === 'string')?.reason;
+        const message = typeof err?.message === 'string' ? err.message.replaceAll(opts.apiKey, '[key]').slice(0, 200) : '';
+        throw new ProviderError(
+          'provider_error',
+          [`http ${res.status}`, googleStatus, reason, message].filter(Boolean).join(' '),
+          { httpStatus: res.status, googleStatus, reason },
+        );
       }
       const body = (await res.json().catch(() => null)) as GeminiResponse | null;
       if (!body) throw new ProviderError('provider_error', 'bad response');

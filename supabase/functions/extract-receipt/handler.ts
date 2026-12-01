@@ -125,7 +125,14 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
     }
 
     const started = Date.now();
-    const fail = async (code: 'not_a_receipt' | 'unreadable' | ProviderErrorKind, refund: boolean): Promise<never> => {
+    const fail = async (code: 'not_a_receipt' | 'unreadable' | ProviderErrorKind, refund: boolean, cause?: unknown): Promise<never> => {
+      // T114: one diagnosable line per failure. No key, image or model text (ProviderError carries none).
+      const pe = cause instanceof ProviderError ? cause : undefined;
+      console.error('extract-receipt', JSON.stringify({
+        event: 'extract-receipt.failed', extraction_id: row.id, kind: code, model: provider.model,
+        latency_ms: Date.now() - started, http_status: pe?.httpStatus ?? null, google_status: pe?.googleStatus ?? null,
+        reason: pe?.reason ?? null, detail: pe?.message ?? (cause instanceof Error ? cause.name : null), refunded: refund,
+      }));
       await admin
         .from('receipt_extractions')
         .update({ status: 'failed', error_code: code, latency_ms: Date.now() - started })
@@ -147,7 +154,7 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
         }));
       output = result.json;
     } catch (e) {
-      return await fail(e instanceof ProviderError ? e.kind : 'provider_error', true);
+      return await fail(e instanceof ProviderError ? e.kind : 'provider_error', true, e);
     }
 
     // 8. validate (untrusted), then post-process

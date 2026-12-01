@@ -67,3 +67,26 @@ Deno.test('gemini: HTTP errors, blocked prompts, truncation and non-JSON are pro
     assert(!err.message.includes('Sure!'), 'raw model text is not carried in the error');
   }
 });
+
+// T114 — an HTTP error carries enough to diagnose it (status, Google status and reason), never the key.
+Deno.test('gemini: an HTTP error carries the HTTP status and Google error status/reason, not the key', async () => {
+  const googleError = {
+    error: {
+      code: 400, status: 'INVALID_ARGUMENT',
+      message: 'The specified schema produces a constraint that has too many states for serving.',
+      details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }],
+    },
+  };
+  const p = createGeminiProvider({ apiKey: 'AQ.secret-key', model: 'm', fetch: mockFetch(() => Response.json(googleError, { status: 400 })).fn });
+  const err = await assertRejects(
+    () => p.extract({ image: IMAGE, mimeType: 'image/jpeg', systemPrompt: 'S', responseSchema: {}, signal: AbortSignal.timeout(1000) }),
+    ProviderError,
+  );
+  assertEquals(err.kind, 'provider_error');
+  assertEquals(err.httpStatus, 400);
+  assertEquals(err.googleStatus, 'INVALID_ARGUMENT');
+  assertEquals(err.reason, 'API_KEY_INVALID');
+  assert(err.message.includes('http 400') && err.message.includes('INVALID_ARGUMENT'), err.message);
+  assert(err.message.includes('too many states'), 'Google\'s message (no receipt data) is kept, trimmed');
+  assert(!err.message.includes('AQ.secret-key'));
+});

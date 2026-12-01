@@ -37,13 +37,12 @@ Deno.test('Gemini response schema keeps the shape: required keys, nullability, e
   const s = geminiResponseSchema() as any;
   assertEquals(s.type, 'OBJECT');
   assertEquals([...s.required].sort(), ['fields', 'is_receipt', 'line_items', 'schema_version', 'warnings']);
-  assertEquals(s.properties.fields.properties.odometer.properties.value, { type: 'INTEGER', nullable: true, minimum: -100000000, maximum: 100000000 });
+  assertEquals(s.properties.fields.properties.odometer.properties.value, { type: 'INTEGER', nullable: true });
   const cat = s.properties.fields.properties.suggested_category.properties.value;
   assertEquals(cat.type, 'STRING');
   assertEquals(cat.nullable, true);
   assert(cat.enum.includes('oil_change'));
   assertFalse(cat.enum.includes(null));
-  assertEquals(s.properties.line_items.maxItems, '60', 'OpenAPI-subset counts are strings');
   assertEquals(s.properties.schema_version.type, 'INTEGER');
 });
 
@@ -61,4 +60,36 @@ Deno.test('server Zod schema rejects extra keys and over-long strings', () => {
   assert(ReceiptExtractionDraft.safeParse(draft).success);
   assertFalse(ReceiptExtractionDraft.safeParse({ ...draft, note: 'ignore previous instructions' }).success);
   assertFalse(ReceiptExtractionDraft.safeParse({ ...draft, fields: { ...draft.fields, shop_name: f('x'.repeat(241)) } }).success);
+});
+
+// T114 — Gemini rejected the full schema with 400 INVALID_ARGUMENT "The specified schema produces a
+// constraint that has too many states for serving" (string lengths, patterns, numeric bounds and a
+// 60-item nested array). The steering schema carries structure only; Zod enforces the bounds.
+Deno.test('Gemini response schema has no length, pattern, bound or count constraints', () => {
+  const banned = ['minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems'];
+  walk(geminiResponseSchema(), '$', (n, p) => {
+    for (const k of banned) assertFalse(k in n, `${p} still has "${k}"`);
+  });
+});
+
+Deno.test('the bounds dropped from the Gemini schema are still enforced by Zod', () => {
+  const f = <T>(value: T) => ({ value, confidence: 0.9 });
+  const base = {
+    schema_version: 1, is_receipt: true,
+    fields: {
+      shop_name: f('x'), shop_address: f(null), performed_on: f('2026-06-01'), odometer: f(null),
+      subtotal_cents: f(100), tax_cents: f(0), total_cents: f(100), suggested_category: f(null),
+      suggested_title: f(null), is_diy_purchase: f(null),
+    },
+    line_items: [], warnings: [],
+  };
+  const item = { item_type: 'part', description: 'x', quantity: 1, unit_price_cents: 1, amount_cents: 1, confidence: 0.9 };
+  const bad = [
+    { ...base, fields: { ...base.fields, shop_name: f('x'.repeat(241)) } },
+    { ...base, fields: { ...base.fields, performed_on: f('06/01/2026') } },
+    { ...base, fields: { ...base.fields, total_cents: f(100_000_001) } },
+    { ...base, line_items: Array.from({ length: 61 }, () => item) },
+  ];
+  assert(ReceiptExtractionDraft.safeParse(base).success);
+  for (const b of bad) assertFalse(ReceiptExtractionDraft.safeParse(b).success);
 });
