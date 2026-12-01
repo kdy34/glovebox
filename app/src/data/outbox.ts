@@ -5,12 +5,16 @@
 //
 // Flush rules (T098):
 //   - entries go out strictly in created_at order; the flush stops at the first failure
-//   - a failed entry stays pending: attempts++, next_attempt_at = now + base·2^(attempts-1)
-//   - after maxAttempts failures it becomes 'dead' — kept for the user to review, never dropped
-//   - dead entries no longer block the queue
+//   - a failed entry stays pending: attempts++, next_attempt_at = now + base·2^(attempts-1), capped
+//   - failures are classified (T117, classifyFailure):
+//       transient — never reached the server (no code, status 0), 408/425/429/5xx, PGRST0xx/3xx,
+//                   transient SQLSTATE: retried forever at the capped backoff, never dead
+//       rejected  — the server refused this change (other SQLSTATE, PGRST1xx/2xx): dead at once (T099)
+//       unknown   — reached the server, can't tell: dead after maxAttempts
+//   - dead entries are kept for the user to review (Retry/Discard), never dropped, and no
+//     longer block the queue
 //   - entries belong to the signed-in user (T100): nothing is sent while signed out, and
 //     another user's entries are never sent, counted or merged into
-//   - a server rejection (non-transient SQLSTATE, e.g. 23502) goes dead at once (T099)
 //
 // Partial changes use 'update' (T099): PostgREST upsert is INSERT ... ON CONFLICT, and
 // Postgres checks NOT NULL on the proposed row first, so a partial upsert always fails.
@@ -103,19 +107,35 @@ export function isSqlState(code: unknown): code is string {
   return typeof code === 'string' && SQLSTATE.test(code);
 }
 
-/** True when the error carries a SQLSTATE that retrying cannot fix. */
-export function isServerRejection(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code;
-  return isSqlState(code) && !TRANSIENT_SQLSTATE_CLASSES.has(code.slice(0, 2));
+export type FailureKind = 'transient' | 'rejected' | 'unknown';
+
+const TRANSIENT_HTTP = (s: number) => s === 0 || s === 408 || s === 425 || s === 429 || s >= 500;
+
+/**
+ * T117: what a send failure means for the entry. Only 'rejected' (and 'unknown' after
+ * maxAttempts) may go dead; a change that never reached the server must keep trying.
+ */
+export function classifyFailure(err: unknown): FailureKind {
+  const e = err as { code?: unknown; status?: unknown } | null;
+  const code = typeof e?.code === 'string' ? e.code : '';
+  const status = typeof e?.status === 'number' ? e.status : undefined;
+  if (isSqlState(code)) return TRANSIENT_SQLSTATE_CLASSES.has(code.slice(0, 2)) ? 'transient' : 'rejected';
+  const pgrst = /^PGRST(\d)\d\d$/.exec(code);
+  if (pgrst) return pgrst[1] === '0' || pgrst[1] === '3' ? 'transient' : 'rejected';
+  if (status !== undefined) return TRANSIENT_HTTP(status) ? 'transient' : 'unknown';
+  // No code and no status: the request never got an answer (fetch failed, offline, DNS).
+  return code ? 'unknown' : 'transient';
 }
 
-/** Error thrown by the Supabase executor; keeps the Postgres/PostgREST code. */
+/** Error thrown by the Supabase executor; keeps the Postgres/PostgREST code and HTTP status. */
 export class OutboxSendError extends Error {
   readonly code: string;
-  constructor(message: string, code: string) {
+  readonly status: number | undefined;
+  constructor(message: string, code: string, status?: number) {
     super(code ? `${code}: ${message}` : message);
     this.name = 'OutboxSendError';
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -198,7 +218,8 @@ export function createOutbox(store: OutboxStore, opts: OutboxOptions = {}): Outb
             await execute(entry);
           } catch (err) {
             const attempts = entry.attempts + 1;
-            const dead = attempts >= maxAttempts || isServerRejection(err);
+            const kind = classifyFailure(err);
+            const dead = kind === 'rejected' || (kind === 'unknown' && attempts >= maxAttempts);
             const error = errorMessage(err);
             const current = await store.get(entry.id);
             // If the user edited the entry while it was in flight, the new version starts fresh.
@@ -297,16 +318,16 @@ export interface SupabaseLike {
     upsert(
       row: Record<string, unknown>,
       opts?: { onConflict?: string },
-    ): PromiseLike<{ error: SupabaseErrorLike | null }>;
+    ): PromiseLike<{ error: SupabaseErrorLike | null; status?: number }>;
     update(fields: Record<string, unknown>): {
-      eq(col: string, val: unknown): PromiseLike<{ error: SupabaseErrorLike | null }>;
+      eq(col: string, val: unknown): PromiseLike<{ error: SupabaseErrorLike | null; status?: number }>;
     };
-    delete(): { eq(col: string, val: unknown): PromiseLike<{ error: SupabaseErrorLike | null }> };
+    delete(): { eq(col: string, val: unknown): PromiseLike<{ error: SupabaseErrorLike | null; status?: number }> };
   };
 }
 
-function check(error: SupabaseErrorLike | null): void {
-  if (error) throw new OutboxSendError(error.message, error.code ?? '');
+function check(error: SupabaseErrorLike | null, status?: number): void {
+  if (error) throw new OutboxSendError(error.message, error.code ?? '', status);
 }
 
 /** Builds an executor that sends one entry to Supabase via rpc / upsert / update / delete. */
@@ -315,27 +336,27 @@ export function createSupabaseExecutor(client: SupabaseLike): EntryExecutor {
     switch (entry.operation) {
       case 'rpc': {
         const { fn, args } = entry.payload as unknown as RpcPayload;
-        const { error } = await client.rpc(fn, args);
-        check(error);
+        const { error, status } = await client.rpc(fn, args);
+        check(error, status);
         return;
       }
       case 'upsert': {
-        const { error } = await client.from(entry.table).upsert(entry.payload, { onConflict: 'id' });
-        check(error);
+        const { error, status } = await client.from(entry.table).upsert(entry.payload, { onConflict: 'id' });
+        check(error, status);
         return;
       }
       case 'update': {
         const { id: _id, ...fields } = entry.payload;
-        const { error } = await client.from(entry.table).update(fields).eq('id', entry.id);
-        check(error);
+        const { error, status } = await client.from(entry.table).update(fields).eq('id', entry.id);
+        check(error, status);
         return;
       }
       case 'delete': {
-        const { error } = await client
+        const { error, status } = await client
           .from(entry.table)
           .delete()
           .eq('id', (entry.payload as { id: string }).id);
-        check(error);
+        check(error, status);
         return;
       }
     }

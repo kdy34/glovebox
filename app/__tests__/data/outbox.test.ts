@@ -2,7 +2,8 @@
 // T029 — ordered flush, idempotent retry, no duplicates after network failure.
 // T096 — record saves queue as a single save_record RPC entry.
 // T097 — only network failures are queued; validation/DB errors surface to the caller.
-// T098 — failed entries are retried with backoff, never dropped; dead after 5 attempts.
+// T098 — failed entries are retried with backoff, never dropped.
+// T117 — only a server rejection (or an unclassified server error after 5 tries) goes dead.
 // Runs against an in-memory OutboxStore and a fake Supabase so no Expo dependencies are needed.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -539,8 +540,10 @@ describe('T098 outbox — failed entries are retried, not lost', () => {
     clock.tick();
 
     const sent: string[] = [];
+    // T117: only a failure that reached the server and can't be classified counts toward
+    // dead-after-5 (a transport failure never does).
     const exec = async (e: OutboxEntry) => {
-      if (e.id === 'bad') throw new Error('boom');
+      if (e.id === 'bad') throw Object.assign(new Error('boom'), { status: 418 });
       sent.push(e.id);
     };
     for (let i = 0; i < 5; i++) {
@@ -586,7 +589,9 @@ describe('T098 outbox — failed entries are retried, not lost', () => {
   it('a dead entry can be retried from review', async () => {
     const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 1 });
     await outbox.enqueue(upsert('d'));
-    await outbox.flush(failing);
+    await outbox.flush(async () => {
+      throw Object.assign(new Error('teapot'), { status: 418 });
+    });
     assert.equal(store._entries.get('d')?.status, 'dead');
 
     await outbox.retry('d');
@@ -848,6 +853,106 @@ describe('T099 server rejections go dead immediately', () => {
   });
 });
 
+// ═══ T117 — a change that couldn't reach the server never goes dead ═══════
+
+describe('T117 transport and transient failures are retried until they land', () => {
+  let store: ReturnType<typeof makeMemoryStore>;
+  let clock: ReturnType<typeof makeClock>;
+
+  beforeEach(() => {
+    store = makeMemoryStore();
+    clock = makeClock();
+  });
+
+  async function failTimes(outbox: ReturnType<typeof createOutbox>, id: string, n: number, err: () => unknown) {
+    for (let i = 0; i < n; i++) {
+      await outbox.flush(async () => {
+        throw err();
+      });
+      const e = store._entries.get(id)!;
+      if (e.status === 'pending') clock.set(e.next_attempt_at);
+    }
+  }
+
+  // Seen in the T107 walkthrough: the local server was down for a while, the phone was online,
+  // and two record saves went dead after 5 "Could not connect to the server" failures.
+  const unreachable = () => new Error('Error: fetch failed: UnexpectedException: Could not connect to the server.');
+
+  it('a fetch failure with no code stays pending after 10 tries (backoff capped)', async () => {
+    const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 5, baseDelayMs: 2000, maxDelayMs: 300_000 });
+    await outbox.enqueue(upsert('n'));
+    await failTimes(outbox, 'n', 9, unreachable);
+    await outbox.flush(async () => {
+      throw unreachable();
+    });
+    const e = store._entries.get('n')!;
+    assert.equal(e.status, 'pending');
+    assert.equal(e.attempts, 10);
+    assert.equal(e.next_attempt_at - clock.now(), 300_000, 'backoff stays at the 5 min cap');
+    assert.deepEqual(await outbox.getDead(), []);
+  });
+
+  it('then lands once the server is back', async () => {
+    const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 5 });
+    await outbox.enqueue(upsert('n'));
+    await failTimes(outbox, 'n', 7, unreachable);
+    await outbox.flush(async () => {});
+    assert.equal(store._entries.get('n')?.status, 'synced');
+  });
+
+  const transient: [string, () => unknown][] = [
+    ['PGRST001 / 503 (API up, database down)', () => Object.assign(new Error('db down'), { code: 'PGRST001', status: 503 })],
+    ['PGRST000 / 503', () => Object.assign(new Error('db down'), { code: 'PGRST000', status: 503 })],
+    ['PGRST301 (expired JWT, refreshed later)', () => Object.assign(new Error('JWT expired'), { code: 'PGRST301', status: 401 })],
+    ['HTTP 502 with no code', () => Object.assign(new Error('Bad Gateway'), { code: '', status: 502 })],
+    ['HTTP 429 with no code', () => Object.assign(new Error('Too Many Requests'), { code: '', status: 429 })],
+    ['status 0 (no response)', () => Object.assign(new Error('fetch failed'), { code: '', status: 0 })],
+  ];
+  for (const [name, err] of transient) {
+    it(`${name} is never marked dead`, async () => {
+      const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 5 });
+      await outbox.enqueue(upsert('t'));
+      await failTimes(outbox, 't', 8, err);
+      assert.equal(store._entries.get('t')?.status, 'pending');
+    });
+  }
+
+  for (const code of ['PGRST204', 'PGRST116', 'PGRST100']) {
+    it(`a PostgREST request error ${code} goes dead at once`, async () => {
+      const outbox = createOutbox(store, { userId: USER_A, now: clock.now });
+      await outbox.enqueue(upsert('r'));
+      await outbox.flush(async () => {
+        throw Object.assign(new Error('bad request'), { code, status: 400 });
+      });
+      assert.equal(store._entries.get('r')?.status, 'dead');
+    });
+  }
+
+  it('the Supabase executor keeps the HTTP status of a failed response', async () => {
+    const client = {
+      rpc: async () => ({ data: null, error: { message: 'db down', code: 'PGRST001' }, status: 503 }),
+      from: () => {
+        throw new Error('unused');
+      },
+    } as unknown as SupabaseLike;
+    const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 1 });
+    await outbox.enqueue({ id: 'r', table: 'service_records', operation: 'rpc', payload: { fn: 'save_record', args: {} } });
+    await outbox.flush(createSupabaseExecutor(client));
+    assert.equal(store._entries.get('r')?.status, 'pending', 'a 503 is retried even with maxAttempts 1');
+  });
+
+  it('an entry that went dead on a network failure can be retried from review and lands', async () => {
+    // Entries killed by the old rule (before T117) are still on phones; Retry must work.
+    const outbox = createOutbox(store, { userId: USER_A, now: clock.now });
+    await outbox.enqueue(upsert('old'));
+    const e = store._entries.get('old')!;
+    await store.put({ ...e, status: 'dead', attempts: 5, last_error: 'Error: fetch failed' });
+    await outbox.retry('old');
+    await outbox.flush(async () => {});
+    assert.equal(store._entries.get('old')?.status, 'synced');
+  });
+});
+
 // ═══ T100 — the outbox belongs to the signed-in user ═══════════════════════
 
 describe('T100 outbox is scoped to the signed-in user', () => {
@@ -910,7 +1015,7 @@ describe('T100 outbox is scoped to the signed-in user', () => {
     const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 1 });
     await outbox.enqueue(upsert('a-dead'));
     await outbox.flush(async () => {
-      throw new Error('x');
+      throw Object.assign(new Error('x'), { code: '23514' });
     });
     await outbox.enqueue(upsert('a-pending'));
     outbox.setUser(USER_B);
@@ -928,7 +1033,7 @@ describe('T100 outbox is scoped to the signed-in user', () => {
     const outbox = createOutbox(store, { userId: USER_A, now: clock.now, maxAttempts: 1 });
     await outbox.enqueue(upsert('a-dead'));
     await outbox.flush(async () => {
-      throw new Error('x');
+      throw Object.assign(new Error('x'), { code: '23514' });
     });
     outbox.setUser(USER_B);
     await outbox.retry('a-dead');
@@ -953,7 +1058,7 @@ describe('T100 outbox is scoped to the signed-in user', () => {
     await outbox.flush(async () => {});
     await outbox.enqueue(upsert('a-dead'));
     await outbox.flush(async () => {
-      throw new Error('x');
+      throw Object.assign(new Error('x'), { code: '23514' });
     });
     await outbox.enqueue(upsert('a-pending'));
     outbox.setUser(USER_B);
