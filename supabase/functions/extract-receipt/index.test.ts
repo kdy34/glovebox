@@ -336,6 +336,31 @@ test('provider error is logged with extraction id, HTTP and Google status; no ke
   assertFalse(/api[_-]?key|base64|inlineData/i.test(line), 'no key or image in the log');
 });
 
+// T119 — a provider 429 logs which quota ran out and when it resets.
+test('a provider 429 is logged with quota id, quota value and retry delay', async () => {
+  const receipt = await addReceipt(A, vehicleA);
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  try {
+    const m = mockProvider(() => Promise.reject(new ProviderError('provider_error', 'http 429 RESOURCE_EXHAUSTED', {
+      httpStatus: 429, googleStatus: 'RESOURCE_EXHAUSTED',
+      quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20', retryDelay: '11090s',
+    })));
+    await call({ provider: m.provider, config: cfg() }, { attachment_id: receipt.id, vehicle_id: vehicleA });
+  } finally {
+    console.error = orig;
+  }
+  const line = lines.find((l) => l.includes('extract-receipt.failed'));
+  assert(line, 'a log line is written');
+  const entry = JSON.parse(line.slice(line.indexOf('{')));
+  assertEquals(entry.http_status, 429);
+  assertEquals(entry.quota_id, 'GenerateRequestsPerDayPerProjectPerModel-FreeTier');
+  assertEquals(entry.quota_value, '20');
+  assertEquals(entry.retry_delay, '11090s');
+  assertEquals(await scansUsed(A), 0, 'refunded');
+});
+
 // ─── config, quota, kill switch ────────────────────────────────────────────
 test('ai disabled → 503 ai_disabled, nothing consumed', async () => {
   const receipt = await addReceipt(A, vehicleA);

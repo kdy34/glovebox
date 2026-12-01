@@ -37,17 +37,27 @@ export interface ProviderErrorInfo {
   googleStatus?: string;
   /** Google's ErrorInfo `reason`, e.g. API_KEY_INVALID. */
   reason?: string;
+  /** T119, on a 429: which quota ran out (QuotaFailure), its limit, and RetryInfo's delay. */
+  quotaId?: string;
+  quotaValue?: string;
+  retryDelay?: string;
 }
 
 export class ProviderError extends Error {
   readonly httpStatus?: number;
   readonly googleStatus?: string;
   readonly reason?: string;
+  readonly quotaId?: string;
+  readonly quotaValue?: string;
+  readonly retryDelay?: string;
   constructor(public readonly kind: ProviderErrorKind, detail = '', info: ProviderErrorInfo = {}) {
     super(detail ? `${kind}: ${detail}` : kind);
     this.name = 'ProviderError';
     this.httpStatus = info.httpStatus;
     this.googleStatus = info.googleStatus;
     this.reason = info.reason;
+    this.quotaId = info.quotaId;
+    this.quotaValue = info.quotaValue;
+    this.retryDelay = info.retryDelay;
   }
 }

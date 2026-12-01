@@ -90,3 +90,34 @@ Deno.test('gemini: an HTTP error carries the HTTP status and Google error status
   assert(err.message.includes('too many states'), 'Google\'s message (no receipt data) is kept, trimmed');
   assert(!err.message.includes('AQ.secret-key'));
 });
+
+// T119 — a 429 names which quota ran out (per day vs per minute) and when to retry.
+Deno.test('gemini: a 429 carries the quota id and retry delay', async () => {
+  const googleError = {
+    error: {
+      code: 429, status: 'RESOURCE_EXHAUSTED',
+      message: 'You exceeded your current quota, please check your plan and billing details.',
+      details: [
+        {
+          '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+          violations: [{
+            quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+            quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+            quotaDimensions: { model: 'gemini-3.6-flash', location: 'global' },
+            quotaValue: '20',
+          }],
+        },
+        { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '11090s' },
+      ],
+    },
+  };
+  const p = createGeminiProvider({ apiKey: 'k', model: 'gemini-3.6-flash', fetch: mockFetch(() => Response.json(googleError, { status: 429 })).fn });
+  const err = await assertRejects(
+    () => p.extract({ image: IMAGE, mimeType: 'image/jpeg', systemPrompt: 'S', responseSchema: {}, signal: AbortSignal.timeout(1000) }),
+    ProviderError,
+  );
+  assertEquals(err.httpStatus, 429);
+  assertEquals(err.quotaId, 'GenerateRequestsPerDayPerProjectPerModel-FreeTier');
+  assertEquals(err.quotaValue, '20');
+  assertEquals(err.retryDelay, '11090s');
+});

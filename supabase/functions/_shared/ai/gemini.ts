@@ -12,7 +12,12 @@ function base64(bytes: Uint8Array): string {
 }
 
 interface GoogleErrorBody {
-  error?: { code?: number; status?: string; message?: string; details?: { reason?: string }[] };
+  error?: {
+    code?: number;
+    status?: string;
+    message?: string;
+    details?: { reason?: string; retryDelay?: string; violations?: { quotaId?: string; quotaValue?: string }[] }[];
+  };
 }
 
 interface GeminiResponse {
@@ -55,11 +60,16 @@ export function createGeminiProvider(opts: { apiKey: string; model: string; fetc
         const err = ((await res.json().catch(() => null)) as GoogleErrorBody | null)?.error;
         const googleStatus = typeof err?.status === 'string' ? err.status : undefined;
         const reason = err?.details?.find((d) => typeof d?.reason === 'string')?.reason;
+        const violation = err?.details?.flatMap((d) => d?.violations ?? []).find((v) => typeof v?.quotaId === 'string');
+        const retryDelay = err?.details?.find((d) => typeof d?.retryDelay === 'string')?.retryDelay;
         const message = typeof err?.message === 'string' ? err.message.replaceAll(opts.apiKey, '[key]').slice(0, 200) : '';
         throw new ProviderError(
           'provider_error',
           [`http ${res.status}`, googleStatus, reason, message].filter(Boolean).join(' '),
-          { httpStatus: res.status, googleStatus, reason },
+          {
+            httpStatus: res.status, googleStatus, reason,
+            quotaId: violation?.quotaId, quotaValue: typeof violation?.quotaValue === 'string' ? violation.quotaValue : undefined, retryDelay,
+          },
         );
       }
       const body = (await res.json().catch(() => null)) as GeminiResponse | null;

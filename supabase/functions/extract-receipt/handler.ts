@@ -131,7 +131,8 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
       console.error('extract-receipt', JSON.stringify({
         event: 'extract-receipt.failed', extraction_id: row.id, kind: code, model: provider.model,
         latency_ms: Date.now() - started, http_status: pe?.httpStatus ?? null, google_status: pe?.googleStatus ?? null,
-        reason: pe?.reason ?? null, detail: pe?.message ?? (cause instanceof Error ? cause.name : null), refunded: refund,
+        reason: pe?.reason ?? null, quota_id: pe?.quotaId ?? null, quota_value: pe?.quotaValue ?? null,
+        retry_delay: pe?.retryDelay ?? null, detail: pe?.message ?? (cause instanceof Error ? cause.name : null), refunded: refund,
       }));
       await admin
         .from('receipt_extractions')
