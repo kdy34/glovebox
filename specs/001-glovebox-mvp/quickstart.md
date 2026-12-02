@@ -55,6 +55,21 @@ REVENUECAT_WEBHOOK_SECRET=...
 SITE_ORIGIN=http://localhost:3000
 ```
 
+### Local-only Pro for testing (never in `seed.sql` or a migration)
+
+Scans past the free 5/month need Pro. On the **local** database only, grant it by hand
+(`product_id = 'local-dev-pro'` marks these rows; `store` stays null because it only allows real stores):
+
+```bash
+docker exec supabase_db_glovebox psql -U postgres -c "insert into public.entitlements (user_id, is_pro, product_id)
+  select id, true, 'local-dev-pro' from auth.users where email = 'you@example.com'
+  on conflict (user_id) do update set is_pro = true, product_id = 'local-dev-pro', expires_at = null"
+```
+
+Undo (all local grants): `docker exec supabase_db_glovebox psql -U postgres -c "delete from public.entitlements where product_id = 'local-dev-pro'"`.
+`supabase db reset` also removes them. Restart the app (or pull to refresh) so it reads the entitlement again.
+Never run this against the hosted project: there, Pro comes only from RevenueCat (FR-027).
+
 ## 2. Validate each user story (independent tests from spec.md)
 
 | Story | Do this | Expect |

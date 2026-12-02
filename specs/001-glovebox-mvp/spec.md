@@ -54,6 +54,9 @@ Fields the AI is unsure about are highlighted. The user corrects them and saves.
 4. **Given** an image that isn't a receipt or can't be read, **When** extraction fails, **Then** the user sees a plain message and a one-tap switch to manual entry with the photo still attached.
 5. **Given** the AI service is unavailable or the user is over quota, **When** they scan, **Then** the photo is attached and the manual form opens (FR-015).
 6. **Given** a receipt mentions a mileage, **When** it is saved, **Then** the vehicle's odometer history updates if the reading is the newest one.
+7. **Given** the AI warns about a field (e.g. an ambiguous date), or the printed date is all digits with day and month both 12 or less (e.g. 06/01/2026), **When** the draft is shown, **Then** that field is flagged for review even if its confidence is high; an ambiguous date is read as MM/DD (US) and the user confirms it (FR-013). *(Added 2026-12-01, T121.)*
+8. **Given** a receipt names a vehicle (VIN or its last digits, plate, or year/make/model) that doesn't match the vehicle the scan was started from, **When** the draft is shown, **Then** a warning names both, and the user can move the draft to the matching vehicle in their garage or keep the current one (FR-035). *(Added 2026-12-01, T122.)*
+9. **Given** a draft odometer below a reading of this vehicle on an earlier date, above a reading on a later date, or very high for the model year, **When** the draft is shown, **Then** the odometer field is flagged with the reason; the user can still save (FR-036). *(Added 2026-12-01, T122.)*
 
 ---
 
@@ -192,7 +195,7 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 **AI receipt capture**
 - **FR-011**: Users MUST be able to capture a receipt with the camera (with edge detection and cropping) or import an image or PDF.
 - **FR-012**: The system MUST extract a structured draft (shop, date, odometer, line items, tax, total) with a per-field confidence score, and MUST validate it against a strict schema on the server before returning it.
-- **FR-013**: The app MUST show low-confidence fields as flagged and MUST NOT save anything without user confirmation.
+- **FR-013**: The app MUST show low-confidence fields as flagged and MUST NOT save anything without user confirmation. A field the AI attaches a warning to (e.g. `date_ambiguous` → date, `totals_mismatch` → tax and total) MUST be flagged whatever its confidence. A date printed only in digits with day and month both 12 or less and no other clue to the format MUST be read as MM/DD and flagged (T121).
 - **FR-014**: The system MUST check that the arithmetic adds up and flag mismatches.
 - **FR-015**: If extraction fails, times out (>30 s) or the user is over quota, the app MUST fall back to manual entry with the image attached.
 - **FR-016**: Receipt images MUST be stored privately and served only through short-lived signed URLs.
@@ -237,6 +240,8 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 **Quality**
 - **FR-032**: The app MUST capture crashes and anonymous product analytics, with no receipt contents and no personal data in analytics events.
 - **FR-033**: The app MUST support light and dark mode, Dynamic Type and VoiceOver.
+- **FR-035**: When a receipt draft identifies a vehicle (full VIN, the last 6–8 VIN characters, license plate, or year/make/model) that conflicts with the vehicle the scan belongs to, the review MUST say so before Save and MUST offer to move the draft to the matching garage vehicle (when exactly one matches) or keep the current vehicle. Matching: a VIN or VIN suffix wins over year/make/model; plate is compared only when the vehicle has one; make/model compare without case or punctuation. No vehicle info, or info that matches, shows nothing (T122).
+- **FR-036**: The review and the record form MUST flag an odometer value that is lower than a reading of the same vehicle on an earlier date, higher than a reading on a later date, or above a model-year ceiling (30,000 mi per year of age, counting the model year as one year; 48,000 km for km vehicles), with the reason. It is a warning, not a block (T122).
 - **FR-034**: The v1 UI MUST be in English only. All user-facing strings MUST be externalized, so that more languages (Turkish first) can be added without code changes.
 
 ### Key Entities
@@ -292,3 +297,9 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 - Q: Free/Pro limits and price? → A: Free = 1 vehicle and 5 scans/month. Pro = $3.99/month or $24.99/year with a 7-day trial (FR-031).
 - Q: UI language? → A: English only in v1, i18n-ready (FR-034).
 - Q: Public support contact? → A: A dedicated Glovebox email address. Update 2026-11-23: Kutay's personal Gmail is used for now (changeable through `app_config.support_email`).
+
+### Session 2026-12-01 (T107 simulator walkthrough)
+- Change: FR-013 amended. A field the AI warns about is flagged whatever its confidence, and a digits-only date with day and month both ≤ 12 is read as MM/DD and flagged (US2 AS7, T121). Source: "06/01/2026" came back at confidence 0.95.
+- Change: FR-035 added (vehicle named on the receipt vs. the scan's vehicle, with Move/Keep; US2 AS8, T122). Source: a receipt reading "Vehicle: 2009 Toyota Prius" saved to a 2026 Hyundai Sonata without a warning.
+- Change: FR-036 added (implausible odometer: earlier/later readings, model-year ceiling; US2 AS9, T122). Source: 150,123 mi saved on a 2026 car.
+- Contract: `receipt-extraction.schema.json` v2 (`vehicle` block, `fields.performed_on_text`). 001 hasn't shipped, so the v1 schema is replaced, not versioned side by side.
