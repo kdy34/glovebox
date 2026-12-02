@@ -1,0 +1,13 @@
+{
+  "fields": {
+    "shop_name": "Riverside Honda Service",
+    "performed_on": "2026-03-03",
+    "odometer": 61240,
+    "subtotal_cents": 45750,
+    "tax_cents": 1155,
+    "total_cents": 46905,
+    "suggested_category": "brakes",
+    "is_diy_purchase": false
+  },
+  "line_item_amounts_cents": [8900, 12900, 25200, 1250, -2500]
+}

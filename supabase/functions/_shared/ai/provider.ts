@@ -15,6 +15,8 @@ export interface ExtractResult {
   /** Parsed JSON from the model. Not yet validated. */
   json: unknown;
   model: string;
+  /** Token counts for cost tracking (T116), when the provider reports them. */
+  usage?: { promptTokens: number; outputTokens: number; thoughtTokens: number };
 }
 
 export interface AiProvider {

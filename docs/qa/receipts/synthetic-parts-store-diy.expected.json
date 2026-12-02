@@ -1,0 +1,13 @@
+{
+  "fields": {
+    "shop_name": "PartSmart Auto Supply",
+    "performed_on": "2026-11-14",
+    "odometer": null,
+    "subtotal_cents": 4148,
+    "tax_cents": 249,
+    "total_cents": 4397,
+    "suggested_category": "oil_change",
+    "is_diy_purchase": true
+  },
+  "line_item_amounts_cents": [3299, 849]
+}

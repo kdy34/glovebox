@@ -234,6 +234,30 @@ test('invalid output is rejected (502 invalid_output), the row fails and the sca
   assertEquals(await scansUsed(A), 0, 'refunded');
 });
 
+// T116 — one line per successful extraction: model, latency and tokens (for cost), no content.
+test('a success is logged with model, latency and token counts, no receipt content', async () => {
+  const receipt = await addReceipt(A, vehicleA);
+  const lines: string[] = [];
+  const orig = console.log;
+  console.log = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  try {
+    const provider: AiProvider = {
+      name: 'mock', model: 'mock-1',
+      extract: async () => ({ json: draft(), model: 'mock-1', usage: { promptTokens: 1800, outputTokens: 420, thoughtTokens: 900 } }),
+    };
+    const r = await call({ provider, config: cfg() }, { attachment_id: receipt.id, vehicle_id: vehicleA });
+    assertEquals(r.status, 200);
+  } finally {
+    console.log = orig;
+  }
+  const line = lines.find((l) => l.includes('extract-receipt.succeeded'));
+  assert(line, 'a log line is written');
+  const entry = JSON.parse(line.slice(line.indexOf('{')));
+  assertEquals([entry.model, entry.prompt_tokens, entry.output_tokens, entry.thought_tokens], ['mock-1', 1800, 420, 900]);
+  assertEquals(typeof entry.latency_ms, 'number');
+  assertFalse(line.includes("Joe's Auto"), 'no receipt content');
+});
+
 // T122 live check: Gemini answered schema_version 1 (the steering schema can't pin an integer
 // const), so a correct v2 draft was rejected. The version is ours to stamp, not the model's.
 test('the server stamps schema_version; the model\'s value is ignored', async () => {

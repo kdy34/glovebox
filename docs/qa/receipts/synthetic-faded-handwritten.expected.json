@@ -1,0 +1,11 @@
+{
+  "fields": {
+    "shop_name": "Sam's Garage",
+    "performed_on": "2026-04-05",
+    "odometer": 98410,
+    "total_cents": 6100,
+    "suggested_category": "tire_rotation",
+    "is_diy_purchase": false
+  },
+  "line_item_amounts_cents": [2500, 3600]
+}

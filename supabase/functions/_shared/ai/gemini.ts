@@ -21,11 +21,18 @@ interface GoogleErrorBody {
 }
 
 interface GeminiResponse {
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
   promptFeedback?: { blockReason?: string };
   candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[];
 }
 
-export function createGeminiProvider(opts: { apiKey: string; model: string; fetch?: typeof fetch }): AiProvider {
+export function createGeminiProvider(opts: {
+  apiKey: string;
+  model: string;
+  fetch?: typeof fetch;
+  /** T116: app_config.ai.media_resolution, already mapped to Gemini's enum. */
+  mediaResolution?: 'MEDIA_RESOLUTION_LOW' | 'MEDIA_RESOLUTION_MEDIUM' | 'MEDIA_RESOLUTION_HIGH' | null;
+}): AiProvider {
   const doFetch = opts.fetch ?? fetch;
   return {
     name: 'gemini',
@@ -44,6 +51,7 @@ export function createGeminiProvider(opts: { apiKey: string; model: string; fetc
               responseSchema: req.responseSchema,
               temperature: 0,
               maxOutputTokens: 8192,
+              ...(opts.mediaResolution ? { mediaResolution: opts.mediaResolution } : {}),
             },
           }),
           signal: req.signal,
@@ -82,7 +90,11 @@ export function createGeminiProvider(opts: { apiKey: string; model: string; fetc
       }
       const text = (candidate.content?.parts ?? []).map((p) => p.text ?? '').join('');
       try {
-        return { json: JSON.parse(text), model: opts.model };
+        const u = body.usageMetadata;
+        const usage = u
+          ? { promptTokens: u.promptTokenCount ?? 0, outputTokens: u.candidatesTokenCount ?? 0, thoughtTokens: u.thoughtsTokenCount ?? 0 }
+          : undefined;
+        return { json: JSON.parse(text), model: opts.model, usage };
       } catch {
         throw new ProviderError('invalid_output', 'not json');
       }

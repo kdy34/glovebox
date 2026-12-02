@@ -121,3 +121,24 @@ Deno.test('gemini: a 429 carries the quota id and retry delay', async () => {
   assertEquals(err.quotaValue, '20');
   assertEquals(err.retryDelay, '11090s');
 });
+
+// T116 — media resolution is a latency knob from app_config; unset, the field isn't sent.
+Deno.test('gemini: mediaResolution goes into generationConfig only when set', async () => {
+  const m = mockFetch(() => ok('{"a":1}'));
+  const req = { image: IMAGE, mimeType: 'image/jpeg', systemPrompt: 'S', responseSchema: {}, signal: AbortSignal.timeout(1000) };
+  await createGeminiProvider({ apiKey: 'k', model: 'm', fetch: m.fn }).extract(req);
+  await createGeminiProvider({ apiKey: 'k', model: 'm', fetch: m.fn, mediaResolution: 'MEDIA_RESOLUTION_LOW' }).extract(req);
+  assertEquals(JSON.parse(String(m.calls[0]!.init.body)).generationConfig.mediaResolution, undefined);
+  assertEquals(JSON.parse(String(m.calls[1]!.init.body)).generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
+});
+
+// T116 — token usage comes back with the result, for the cost log line.
+Deno.test('gemini: returns usageMetadata token counts', async () => {
+  const m = mockFetch(() => Response.json({
+    candidates: [{ content: { parts: [{ text: '{"a":1}' }] }, finishReason: 'STOP' }],
+    usageMetadata: { promptTokenCount: 1800, candidatesTokenCount: 420, thoughtsTokenCount: 900, totalTokenCount: 3120 },
+  }));
+  const out = await createGeminiProvider({ apiKey: 'k', model: 'm', fetch: m.fn })
+    .extract({ image: IMAGE, mimeType: 'image/jpeg', systemPrompt: 'S', responseSchema: {}, signal: AbortSignal.timeout(1000) });
+  assertEquals(out.usage, { promptTokens: 1800, outputTokens: 420, thoughtTokens: 900 });
+});

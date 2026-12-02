@@ -37,7 +37,7 @@ async function downloadReceipt(admin: SupabaseClient, path: string): Promise<Uin
 function defaultProvider(cfg: ServerConfig): AiProvider {
   const apiKey = Deno.env.get('GEMINI_API_KEY');
   if (!apiKey) throw new HttpError('provider_error');
-  return createGeminiProvider({ apiKey, model: cfg.ai.model });
+  return createGeminiProvider({ apiKey, model: cfg.ai.model, mediaResolution: cfg.ai.mediaResolution });
 }
 
 function applyOverrides(cfg: ServerConfig, o: ExtractReceiptDeps['config'] = {}): ServerConfig {
@@ -146,6 +146,7 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
 
     // 7. provider call (30 s by default)
     let output: unknown;
+    let usage: { promptTokens: number; outputTokens: number; thoughtTokens: number } | undefined;
     try {
       const result = await withTimeout(deps.timeoutMs ?? cfg.ai.timeoutMs, (signal) =>
         provider.extract({
@@ -156,6 +157,7 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
           signal,
         }));
       output = result.json;
+      usage = result.usage;
     } catch (e) {
       return await fail(e instanceof ProviderError ? e.kind : 'provider_error', true, e);
     }
@@ -172,10 +174,16 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
     const draft = postProcess(parsed.data);
 
     // 9. store the draft
+    const latencyMs = Date.now() - started;
     await admin
       .from('receipt_extractions')
-      .update({ status: 'succeeded', draft, latency_ms: Date.now() - started })
+      .update({ status: 'succeeded', draft, latency_ms: latencyMs })
       .eq('id', row.id);
+    // T116: one line per success for latency and cost tracking. Counts only, never content.
+    console.log('extract-receipt', JSON.stringify({
+      event: 'extract-receipt.succeeded', extraction_id: row.id, model: provider.model, latency_ms: latencyMs,
+      prompt_tokens: usage?.promptTokens ?? null, output_tokens: usage?.outputTokens ?? null, thought_tokens: usage?.thoughtTokens ?? null,
+    }));
 
     let scansRemaining: number | null = null;
     if (limit !== null) {

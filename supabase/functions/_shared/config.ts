@@ -7,7 +7,14 @@ export interface AiConfig {
   model: string;
   timeoutMs: number;
   lowConfidence: number;
+  /** T116: Gemini generationConfig.mediaResolution; null leaves the model's default. */
+  mediaResolution: MediaResolution | null;
 }
+
+export type MediaResolution = 'MEDIA_RESOLUTION_LOW' | 'MEDIA_RESOLUTION_MEDIUM' | 'MEDIA_RESOLUTION_HIGH';
+const MEDIA_RESOLUTION: Record<string, MediaResolution> = {
+  low: 'MEDIA_RESOLUTION_LOW', medium: 'MEDIA_RESOLUTION_MEDIUM', high: 'MEDIA_RESOLUTION_HIGH',
+};
 
 export interface ServerConfig {
   monetizationEnabled: boolean;
@@ -22,7 +29,7 @@ export const DEFAULTS: ServerConfig = {
   freeScansPerMonth: 5,
   proScansPerMonth: 100,
   shareLinksFree: false,
-  ai: { enabled: true, provider: 'gemini', model: 'gemini-3.6-flash', timeoutMs: 30_000, lowConfidence: 0.7 },
+  ai: { enabled: true, provider: 'gemini', model: 'gemini-3.6-flash', timeoutMs: 30_000, lowConfidence: 0.7, mediaResolution: null },
 };
 
 type Obj = Record<string, unknown>;
@@ -31,8 +38,13 @@ const count = (v: unknown, d: number | null) => (v === null || (Number.isInteger
 
 export async function loadServerConfig(admin: SupabaseClient): Promise<ServerConfig> {
   const { data } = await admin.from('app_config').select('key, value');
+  return parseServerConfig(data ?? []);
+}
+
+/** app_config rows → ServerConfig; unknown or invalid values keep the defaults. */
+export function parseServerConfig(rows: readonly { key: string; value: unknown }[]): ServerConfig {
   const c: ServerConfig = structuredClone(DEFAULTS);
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const v: unknown = row.value;
     if (row.key === 'monetization_enabled' && typeof v === 'boolean') c.monetizationEnabled = v;
     if (row.key === 'limits' && isObj(v) && isObj(v.free) && isObj(v.pro)) {
@@ -45,6 +57,9 @@ export async function loadServerConfig(admin: SupabaseClient): Promise<ServerCon
       if (typeof v.model === 'string' && /^[a-z0-9.\-]+$/.test(v.model)) c.ai.model = v.model;
       if (Number.isInteger(v.timeout_ms) && (v.timeout_ms as number) >= 5000 && (v.timeout_ms as number) <= 60000) c.ai.timeoutMs = v.timeout_ms as number;
       if (typeof v.low_confidence === 'number' && v.low_confidence > 0 && v.low_confidence < 1) c.ai.lowConfidence = v.low_confidence;
+      if (typeof v.media_resolution === 'string' && Object.hasOwn(MEDIA_RESOLUTION, v.media_resolution)) {
+        c.ai.mediaResolution = MEDIA_RESOLUTION[v.media_resolution]!;
+      }
     }
   }
   return c;
