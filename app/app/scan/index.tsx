@@ -1,7 +1,7 @@
 // Scan capture screen (T056, US2, FR-011): pick the vehicle, scan with the camera (real device)
 // or import a photo/PDF, then a processing state that respects Reduce Motion. Every failure
 // goes on to the review screen as a manual form with the photo attached (FR-015).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +25,7 @@ function ask(title: string, body: string, buttons: { text: string; value: string
   });
 }
 
-function Processing() {
+function Processing({ onManual }: { onManual: () => void }) {
   const t = useTheme();
   const { t: tr } = useTranslation();
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -51,6 +51,8 @@ function Processing() {
         <Text variant="headline" center>{tr('scan.processing')}</Text>
       </Animated.View>
       <Text variant="footnote" color="textMuted" center>{tr('scan.processingHint')}</Text>
+      {/* T116: never trap the user behind a slow scan. */}
+      <Button title={tr('scan.manualWhileReading')} variant="secondary" onPress={onManual} />
     </View>
   );
 }
@@ -63,6 +65,12 @@ export default function ScanScreen() {
   const [picked, setPicked] = useState<string | undefined>(paramVehicle);
   const vehicleId = picked ?? vehicles[0]?.id;
   const [busy, setBusy] = useState(false);
+  // T116: "Enter manually instead" while reading. Set → skip or stop waiting for the draft.
+  const manual = useRef<{ requested: boolean; resolve: (() => void) | null }>({ requested: false, resolve: null });
+  const requestManual = () => {
+    manual.current.requested = true;
+    manual.current.resolve?.();
+  };
 
   const run = async (pick: () => Promise<PickResult>) => {
     if (!vehicleId || busy) return;
@@ -72,6 +80,7 @@ export default function ScanScreen() {
       return;
     }
     track('scan_started', {});
+    manual.current = { requested: false, resolve: null };
     setBusy(true);
     const started = Date.now();
     let attachmentId: string | null = null;
@@ -95,8 +104,17 @@ export default function ScanScreen() {
           return;
         }
       }
+      // The photo is always uploaded first, so the manual form still has it attached.
       attachmentId = await uploadReceipt(prepared, vehicleId);
-      extraction = await extractReceipt(attachmentId, vehicleId);
+      if (!manual.current.requested) {
+        const stop = new Promise<null>((resolve) => { manual.current.resolve = () => resolve(null); });
+        // A draft that arrives after the user chose manual entry is dropped (the scan still counts).
+        const reading = extractReceipt(attachmentId, vehicleId).catch((e: unknown) => {
+          if (manual.current.requested) return null; // already on the manual form: nothing to report
+          throw e;
+        });
+        extraction = await Promise.race([reading, stop]);
+      }
     } catch (e) {
       error = codeOf(e);
       track('scan_failed', { code: error });
@@ -109,7 +127,7 @@ export default function ScanScreen() {
     router.replace(`/scan/review?session=${key}`);
   };
 
-  if (busy) return <Screen><Processing /></Screen>;
+  if (busy) return <Screen><Processing onManual={requestManual} /></Screen>;
 
   return (
     <Screen scroll>

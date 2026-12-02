@@ -7,7 +7,7 @@ export interface ExtractRequest {
   mimeType: string;
   systemPrompt: string;
   responseSchema: Record<string, unknown>;
-  /** Aborts the provider call (30 s timeout, set by the caller). */
+  /** Aborts the provider call (app_config.ai.timeout_ms, 25 s by default; set by the caller). */
   signal: AbortSignal;
 }
 

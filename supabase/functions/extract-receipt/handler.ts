@@ -144,7 +144,7 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
       throw new HttpError(code);
     };
 
-    // 7. provider call (30 s by default)
+    // 7. provider call (app_config.ai.timeout_ms, 25 s by default; T116)
     let output: unknown;
     let usage: { promptTokens: number; outputTokens: number; thoughtTokens: number } | undefined;
     try {

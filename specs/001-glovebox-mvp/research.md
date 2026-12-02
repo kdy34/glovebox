@@ -120,3 +120,25 @@ Researched 2026-11-23. Each entry has a Decision, a Rationale, and the Alternati
 
 ## R14. Testing strategy
 - **Decision**: `node:test` for `src/domain` (written test-first, zero dependencies), Jest for components, plain SQL assertion tests for RLS and constraints (no pgTAP dependency, so they also run on plain Postgres in CI) (each table checks that user A cannot read or write user B's rows), Deno tests for edge functions with a mocked provider, and a golden receipt evaluation script (`supabase/functions/_shared/ai/eval.ts`) that scores field accuracy for SC-003.
+
+## R15. Receipt extraction latency, model and timeout (T116, measured 2026-12-01/02)
+- **Question**: Can a draft arrive within 15 s p90 (US2 AS1) without losing accuracy, and what timeout should apply?
+- **Method**: Calls went through the locally served `extract-receipt` (storage download, Gemini, validation) as a local-only probe user, with a paid Gemini API key and contract v2. The golden set was the four synthetic receipts in `docs/qa/receipts/`: a printed shop oil change with "Vehicle: 2009 Toyota Prius", a DIY parts-store thermal receipt, a dealer brake job with a VIN suffix and a discount, and a faded, rotated handwritten invoice with an ambiguous date. Images were capped at 2000 px wide, as the app uploads them. Screening ran 5 runs per receipt per option (20 calls); the pick got 9 more per receipt (36). The total was 200 provider calls and $1.14. Times are end-to-end function calls measured by the client. Upload from the phone, about 1 s on LTE for about 300 KB, comes on top.
+- **Caveat**: The first runs of the three other models were voided because the laptop slept during them (pmset log, client and server times disagreed) and the probe hit its 100-scan monthly cap. They were rerun with `caffeinate`. All three runs are in the totals above.
+
+| Option | Model (stage) | Price in / out per 1M (paid) | p50 | p90 | Field acc. | Totals | Cost/call |
+|---|---|---|---|---|---|---|---|
+| A baseline | gemini-3.6-flash (Stable) | $0.75 / $3.75 until 2026-12-31, then $1.50 / $7.50 | 8.8 s | 11.7 s | 205/205 | 20/20 | $0.0074 |
+| B mediaResolution low | gemini-3.6-flash | same | 9.3 s | 11.1 s | 205/205 | 20/20 | $0.0068 |
+| C mediaResolution medium | gemini-3.6-flash | same | 8.6 s | 9.8 s | 205/205 | 20/20 | $0.0069 |
+| D MAX_WIDTH 1600 | gemini-3.6-flash | same | 8.4 s | 10.9 s | 205/205 | 20/20 | $0.0077 |
+| E | gemini-3.8-flash (Stable) | $0.75 / $3.75, then $1.50 / $7.50 | 15.8 s | 22.1 s | 205/205 | 20/20 | $0.0059 |
+| F | gemini-3.5-flash-lite (Stable) | $0.30 / $2.50 | 2.3 s | 2.6 s | 205/205 | 20/20 | $0.0025 |
+| G | gemini-3.1-flash-lite (Stable) | $0.25 / $1.50 | 2.6 s | 3.0 s | 200/205 (category wrong on the faded invoice, 5/5) | 20/20 | $0.0016 |
+| C confirm (36 calls) | gemini-3.6-flash, medium | | 9.2 s | 11.9 s | 369/369 | 36/36 | $0.0070 |
+
+All options read the vehicle block and the printed date the same way on every receipt. Option C over all 56 calls: p50 8.8 s, p90 11.0 s, p99 20.7 s (one outlier), max 20.7 s. Thinking tokens averaged about 1,150 per call on 3.6-flash and none on the lite models; medium resolution cut image input from about 1,800 to about 1,260 tokens. `gemini-3.7-flash` is on the key but not on the pricing or models pages, so it was skipped (stage unknown). Prices and stages come from the Gemini API pricing and models pages, read 2026-12-01.
+- **Decision**: `gemini-3.6-flash` with `media_resolution: "medium"` (option C), set in `app_config.ai`. It meets 15 s p90 with about 3 s to spare for the upload, keeps the model the app was built and tested on, and loses nothing on the set. `MAX_WIDTH` stays 2000: 1600 showed no consistent gain and would change the client.
+- **Timeout**: `app_config.ai.timeout_ms` = 25,000 (p99 20.7 s plus about 20%). The client's `CLIENT_TIMEOUT_MS` = 30,000, always 5 s above the server's, enforced by a test. The previous values were 30 s and 35 s.
+- **Not chosen yet, revisit with T123**: `gemini-3.5-flash-lite` is about 4× faster (p90 2.6 s), about 3× cheaper, and Stable, with no loss on this set. But it doesn't think, and four clean synthetic receipts can't show an accuracy loss on real, messy ones; `gemini-3.1-flash-lite` already slipped on the faded invoice. Switching is a config change, so run the T123 real-receipt eval on 3.6-flash (medium) and 3.5-flash-lite before TestFlight and switch only on no loss. The 3.6/3.8 promo prices end 2026-12-31, which roughly doubles 3.6-flash's cost per scan (about $0.014), another reason to re-test the lite model.
+- **UX**: While reading, the scan screen shows "Reading your receipt…" with "Enter manually instead", available during upload and extraction (`__tests__/ui/ScanWaiting.test.tsx`). A draft that arrives after the user chose manual entry is dropped, and that scan still counts.

@@ -5,8 +5,11 @@
 export const RECEIPT_MIME = ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'] as const;
 export type ReceiptMime = (typeof RECEIPT_MIME)[number];
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024; // bucket limit; the function requires < 10 MB
-/** FR-015: the function gives up at 30 s; the client waits a little longer before falling back. */
-export const CLIENT_TIMEOUT_MS = 35_000;
+/**
+ * FR-015 / T116: the function gives up at app_config.ai.timeout_ms (25 s: measured p99 20.7 s plus
+ * margin, research.md R15); the client waits 5 s longer so it always gets the server's answer.
+ */
+export const CLIENT_TIMEOUT_MS = 30_000;
 
 export const EXTRACT_ERROR_CODES = [
   'quota_exceeded', 'not_a_receipt', 'unreadable', 'ai_disabled', 'provider_error', 'timeout',

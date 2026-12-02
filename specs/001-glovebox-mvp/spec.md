@@ -197,7 +197,7 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 - **FR-012**: The system MUST extract a structured draft (shop, date, odometer, line items, tax, total) with a per-field confidence score, and MUST validate it against a strict schema on the server before returning it.
 - **FR-013**: The app MUST show low-confidence fields as flagged and MUST NOT save anything without user confirmation. A field the AI attaches a warning to (e.g. `date_ambiguous` → date, `totals_mismatch` → tax and total) MUST be flagged whatever its confidence. A date printed only in digits with day and month both 12 or less and no other clue to the format MUST be read as MM/DD and flagged (T121).
 - **FR-014**: The system MUST check that the arithmetic adds up and flag mismatches.
-- **FR-015**: If extraction fails, times out (>30 s) or the user is over quota, the app MUST fall back to manual entry with the image attached.
+- **FR-015**: If extraction fails, times out (server: `app_config.ai.timeout_ms`, 25 s by default; client: 5 s more) or the user is over quota, the app MUST fall back to manual entry with the image attached. While the receipt is being read, the user MUST be able to switch to manual entry at any time (T116).
 - **FR-016**: Receipt images MUST be stored privately and served only through short-lived signed URLs.
 - **FR-017**: The system MUST enforce per-user scan quotas and rate limits on the server.
 
@@ -303,3 +303,4 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 - Change: FR-035 added (vehicle named on the receipt vs. the scan's vehicle, with Move/Keep; US2 AS8, T122). Source: a receipt reading "Vehicle: 2009 Toyota Prius" saved to a 2026 Hyundai Sonata without a warning.
 - Change: FR-036 added (implausible odometer: earlier/later readings, model-year ceiling; US2 AS9, T122). Source: 150,123 mi saved on a 2026 car.
 - Contract: `receipt-extraction.schema.json` v2 (`vehicle` block, `fields.performed_on_text`). 001 hasn't shipped, so the v1 schema is replaced, not versioned side by side.
+- Change (T116, 2026-12-02): FR-015's timeout went from 30 s to `app_config.ai.timeout_ms` = 25 s (measured p99 20.7 s plus margin; client 30 s), and "Enter manually instead" is available while a receipt is read.

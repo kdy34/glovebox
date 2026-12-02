@@ -128,10 +128,10 @@ describe('uploadReceipt', () => {
 
 // ─── extractReceipt ───────────────────────────────────────────────────────
 describe('extractReceipt', () => {
-  it('returns the validated draft and passes the 35 s client timeout', async () => {
+  it('returns the validated draft and passes the 30 s client timeout', async () => {
     mockInvoke.mockResolvedValue({ data: { extraction_id: 'ext-1', draft: validDraft, low_confidence_fields: ['odometer', 7], scans_remaining: 4 }, error: null });
     const r = await extractReceipt('att-1', 'veh-1');
-    expect(mockInvoke).toHaveBeenCalledWith('extract-receipt', { body: { attachment_id: 'att-1', vehicle_id: 'veh-1' }, timeout: 35_000 });
+    expect(mockInvoke).toHaveBeenCalledWith('extract-receipt', { body: { attachment_id: 'att-1', vehicle_id: 'veh-1' }, timeout: 30_000 });
     expect(r).toMatchObject({ extractionId: 'ext-1', lowConfidenceFields: ['odometer'], scansRemaining: 4 });
     expect(r.draft.fields.shop_name.value).toBe('Shop');
   });

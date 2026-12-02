@@ -29,7 +29,7 @@ export const DEFAULTS: ServerConfig = {
   freeScansPerMonth: 5,
   proScansPerMonth: 100,
   shareLinksFree: false,
-  ai: { enabled: true, provider: 'gemini', model: 'gemini-3.6-flash', timeoutMs: 30_000, lowConfidence: 0.7, mediaResolution: null },
+  ai: { enabled: true, provider: 'gemini', model: 'gemini-3.6-flash', timeoutMs: 25_000, lowConfidence: 0.7, mediaResolution: null },
 };
 
 type Obj = Record<string, unknown>;

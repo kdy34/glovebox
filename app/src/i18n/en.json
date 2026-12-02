@@ -288,6 +288,7 @@
     "scannerUnavailable": "The camera scanner isn’t available on this device. Choose a photo or PDF instead.",
     "processing": "Reading your receipt…",
     "processingHint": "This usually takes a few seconds.",
+    "manualWhileReading": "Enter manually instead",
     "tooLarge": "That file is too large (10 MB max).",
     "manualInstead": "Enter it manually",
     "duplicateImageTitle": "Already saved?",

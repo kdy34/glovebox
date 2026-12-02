@@ -34,7 +34,7 @@ The file must already be uploaded to `receipts/{uid}/{attachment_id}.*`, and the
 7. Download the image and call the provider with:
    - the system prompt (`_shared/ai/prompt.ts`)
    - the response schema
-   - a 30 s timeout
+   - a timeout of `app_config.ai.timeout_ms` (25 s by default; T116)
 8. Validate the response with Zod against `receipt-extraction.schema.json`, then post-process it:
    - clamp the values
    - recompute the totals check and add `totals_mismatch` if `|subtotal + tax − total| > 1`
@@ -59,7 +59,7 @@ The file must already be uploaded to `receipts/{uid}/{attachment_id}.*`, and the
 | 422 | `unreadable` | the image couldn't be read |
 | 503 | `ai_disabled` | `app_config.ai.enabled` is false |
 | 503 | `provider_error` | the AI provider failed |
-| 504 | `timeout` | the provider took longer than 30 s |
+| 504 | `timeout` | the provider took longer than `app_config.ai.timeout_ms` (25 s by default) |
 
 **Client behavior**: on any error, open the manual form with the photo attached (FR-015). On `quota_exceeded`, also offer the paywall, but only if monetization is enabled.
 
