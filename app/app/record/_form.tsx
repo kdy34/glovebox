@@ -2,7 +2,7 @@
 // With `receipt` (T057) it starts from an AI draft (or a failed scan): flagged fields, the
 // mismatch banner, a duplicate prompt, and on save it links the image and records corrections.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { formatCents, lineAmountCents } from '@/domain/money';
 import { recordAmounts } from '@/domain/recordAmounts';
@@ -14,7 +14,7 @@ import { enqueue } from '@/data/sync';
 import { attachmentLink, extractionCorrections } from '@/data/writes';
 import { track } from '@/services/analytics';
 import { RecordSaveError, type LineItemInput, type RecordInput } from '@/data/repositories/records';
-import { Button, Card, DateField, Divider, MoneyField, Screen, Text, TextField } from '@/ui/components';
+import { Button, Card, DateField, Divider, MoneyField, Screen, Text, TextField, FormKeyboardAvoider } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
 import { newId } from '@/data/ids';
@@ -376,7 +376,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <FormKeyboardAvoider>
       <Screen
         scroll
         footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending} />}
@@ -596,6 +596,6 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
 
         <Button title={tr('common.cancel')} variant="ghost" onPress={onCancel} />
       </Screen>
-    </KeyboardAvoidingView>
+    </FormKeyboardAvoider>
   );
 }

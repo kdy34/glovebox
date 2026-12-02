@@ -1,13 +1,13 @@
 // Add vehicle screen (T035). VIN decode + manual year/make/model.
 import { useCallback, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { normalizeVin, validateVin } from '@/domain/vin';
 import { decodeVin } from '@/services/vinDecoder';
 import { FUEL_TYPES, DEFAULT_FUEL_TYPE, applyDecodedFuelType, type FuelType } from '@/domain/fuelType';
 import { useSaveVehicle } from '@/data/queries';
-import { Button, Screen, TextField, SegmentedControl } from '@/ui/components';
+import { Button, Screen, TextField, SegmentedControl, FormKeyboardAvoider } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
 
@@ -89,7 +89,7 @@ export default function NewVehicle() {
   }, [year, make, model, trim, nickname, vin, unit, fuel, save, tr]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <FormKeyboardAvoider>
       <Screen
         scroll
         footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending || decoding} />}
@@ -170,6 +170,6 @@ export default function NewVehicle() {
         />
 
       </Screen>
-    </KeyboardAvoidingView>
+    </FormKeyboardAvoider>
   );
 }

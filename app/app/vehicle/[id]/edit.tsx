@@ -1,7 +1,7 @@
 // Edit vehicle screen (T035). Pre-fills from existing vehicle data. A VIN decode only suggests
 // changes; the user confirms each field (002 FR-007).
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { normalizeVin, validateVin } from '@/domain/vin';
@@ -9,7 +9,7 @@ import { decodeVin } from '@/services/vinDecoder';
 import { FUEL_TYPES, DEFAULT_FUEL_TYPE, parseFuelType, showsElectricNotice, type FuelType } from '@/domain/fuelType';
 import { applyVinSuggestions, vinSuggestions, type SuggestionField, type VinSuggestion } from '@/domain/vinSuggestion';
 import { useVehicle, useSaveVehicle, useArchiveVehicle, useDeleteVehicle, useRules } from '@/data/queries';
-import { Button, Card, Divider, Screen, TextField, SegmentedControl, Text } from '@/ui/components';
+import { Button, Card, Divider, Screen, TextField, SegmentedControl, Text, FormKeyboardAvoider } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
 
@@ -150,7 +150,7 @@ export default function EditVehicle() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <FormKeyboardAvoider>
       <Screen
         scroll
         footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending || decoding} />}
@@ -279,6 +279,6 @@ export default function EditVehicle() {
           onPress={handleDelete}
         />
       </Screen>
-    </KeyboardAvoidingView>
+    </FormKeyboardAvoider>
   );
 }
