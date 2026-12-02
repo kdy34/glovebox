@@ -1,10 +1,10 @@
-// ReceiptExtractionDraft v1 — the app-side Zod schema for AI receipt drafts.
+// ReceiptExtractionDraft v2 — the app-side Zod schema for AI receipt drafts.
 // Must mean exactly what specs/001-glovebox-mvp/contracts/receipt-extraction.schema.json
 // says; __tests__/contracts/extractionSchema.test.ts enforces it (T046).
 // AI output is untrusted: validate before use, and never save without the user confirming.
 import { z } from 'zod/v4';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const MONEY = 100_000_000;
 const conf = z.number().min(0).max(1);
@@ -67,6 +67,8 @@ export const ReceiptExtractionDraft = z
             confidence: conf,
           })
           .strict(),
+        // v2 (T121): the date exactly as printed, for the MM/DD ambiguity rule.
+        performed_on_text: strField,
         odometer: intField,
         subtotal_cents: intField,
         tax_cents: intField,
@@ -76,6 +78,8 @@ export const ReceiptExtractionDraft = z
         is_diy_purchase: z.object({ value: z.boolean().nullable(), confidence: conf }).strict(),
       })
       .strict(),
+    // v2 (T122): the vehicle the receipt names, if any (FR-035).
+    vehicle: z.object({ vin: strField, plate: strField, year: intField, make: strField, model: strField }).strict(),
     line_items: z.array(LineItemDraft).max(60),
     warnings: z.array(z.enum(DRAFT_WARNINGS)).max(10),
   })

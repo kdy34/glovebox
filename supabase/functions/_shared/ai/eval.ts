@@ -10,7 +10,7 @@
 import { createGeminiProvider } from './gemini.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 import { ReceiptExtractionDraft, geminiResponseSchema } from './schema.ts';
-import { postProcess } from './postprocess.ts';
+import { postProcess, stampVersion } from './postprocess.ts';
 import { scoreReceipt, summarize, type Expected, type ReceiptRun } from './evalScore.ts';
 
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' };
@@ -48,7 +48,7 @@ async function main() {
       const res = await provider.extract({
         image, mimeType: MIME[m[2]!.toLowerCase()]!, systemPrompt: SYSTEM_PROMPT, responseSchema: geminiResponseSchema(), signal: ctl.signal,
       }).finally(() => clearTimeout(timer));
-      const parsed = ReceiptExtractionDraft.safeParse(res.json);
+      const parsed = ReceiptExtractionDraft.safeParse(stampVersion(res.json));
       if (parsed.success) draft = postProcess(parsed.data);
       else error = 'invalid_output';
     } catch (e) {

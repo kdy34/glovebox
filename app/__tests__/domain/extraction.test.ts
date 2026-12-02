@@ -9,12 +9,13 @@ import type { ExtractionDraft } from '../../src/domain/extractionSchema.ts';
 const f = <T>(value: T, confidence = 0.95) => ({ value, confidence });
 function draft(fields: Partial<ExtractionDraft['fields']> = {}, over: Partial<ExtractionDraft> = {}): ExtractionDraft {
   return {
-    schema_version: 1,
+    schema_version: 2,
     is_receipt: true,
     fields: {
       shop_name: f("Joe's Auto"),
       shop_address: f('12 Main St, Arlington, VA'),
       performed_on: f('2026-06-01'),
+      performed_on_text: f('Jun 1, 2026'),
       odometer: f(150123),
       subtotal_cents: f(6495),
       tax_cents: f(312),
@@ -24,6 +25,7 @@ function draft(fields: Partial<ExtractionDraft['fields']> = {}, over: Partial<Ex
       is_diy_purchase: f(false),
       ...fields,
     },
+    vehicle: { vin: f(null, 0), plate: f(null, 0), year: f(null, 0), make: f(null, 0), model: f(null, 0) },
     line_items: [
       { item_type: 'part', description: '5W-30 synthetic', quantity: 5, unit_price_cents: 899, amount_cents: 4495, confidence: 0.97 },
       { item_type: 'labor', description: 'Labor', quantity: 1, unit_price_cents: 2000, amount_cents: 2000, confidence: 0.9 },
@@ -220,5 +222,78 @@ describe('correctedFields (SC-003)', () => {
   it('nothing changed → nothing corrected', () => {
     const initial = form(draft());
     assert.deepEqual(correctedFields(initial, initial), []);
+  });
+});
+
+// ═══ T121 — AI warnings flag their fields; ambiguous digits-only dates read as MM/DD ═══
+describe('T121 warnings flag the fields they concern, whatever the confidence', () => {
+  it('date_ambiguous flags the date even at confidence 0.95', () => {
+    const r = form(draft({}, { warnings: ['date_ambiguous'] }));
+    assert.ok(r.flags.includes('performed_on'));
+  });
+
+  it('totals_mismatch flags tax', () => {
+    const r = form(draft({}, { warnings: ['totals_mismatch'] }));
+    assert.ok(r.flags.includes('tax_cents'));
+  });
+
+  it('multiple_vehicles flags the vehicle', () => {
+    const r = form(draft({}, { warnings: ['multiple_vehicles'] }));
+    assert.ok(r.flags.includes('vehicle'));
+  });
+
+  it('a clean high-confidence draft with a spelled-out date has no flags', () => {
+    assert.deepEqual(form(draft()).flags, []);
+  });
+});
+
+describe('T121 a digits-only date with day and month both <= 12 is read as MM/DD and flagged', () => {
+  it('06/01/2026 with no warning: flagged, read as June 1', () => {
+    const r = form(draft({ performed_on: f('2026-06-01'), performed_on_text: f('06/01/2026') }));
+    assert.equal(r.performedOn, '2026-06-01');
+    assert.ok(r.flags.includes('performed_on'));
+  });
+
+  it('the model read it day-first: the US reading wins and the field is flagged', () => {
+    const r = form(draft({ performed_on: f('2026-01-06'), performed_on_text: f('06/01/2026') }));
+    assert.equal(r.performedOn, '2026-06-01');
+    assert.ok(r.flags.includes('performed_on'));
+  });
+
+  it('two-digit years and dashes or dots count too', () => {
+    for (const text of ['6/1/26', '06-01-2026', '06.01.2026']) {
+      const r = form(draft({ performed_on: f('2026-06-01'), performed_on_text: f(text) }));
+      assert.ok(r.flags.includes('performed_on'), text);
+    }
+  });
+
+  it('day > 12 settles the format: no flag', () => {
+    const r = form(draft({ performed_on: f('2026-05-13'), performed_on_text: f('05/13/2026') }));
+    assert.ok(!r.flags.includes('performed_on'));
+  });
+
+  it('same day and month (06/06) is not ambiguous', () => {
+    const r = form(draft({ performed_on: f('2026-06-06'), performed_on_text: f('06/06/2026') }));
+    assert.ok(!r.flags.includes('performed_on'));
+  });
+
+  it('a month name settles it', () => {
+    const r = form(draft({ performed_on: f('2026-06-01'), performed_on_text: f('Jun 1, 2026') }));
+    assert.ok(!r.flags.includes('performed_on'));
+  });
+
+  it('a US reading in the future falls back to today and is flagged', () => {
+    const r = form(draft({ performed_on: f('2026-01-12'), performed_on_text: f('12/01/2026') }));
+    assert.equal(r.performedOn, '2026-06-10');
+    assert.ok(r.flags.includes('performed_on'));
+  });
+});
+
+describe('T122 the draft carries the vehicle the receipt names', () => {
+  it('values only, trimmed; VIN uppercased without spaces', () => {
+    const r = form(draft({}, {
+      vehicle: { vin: f(' jtdkb 20u093 '), plate: f(null, 0), year: f(2009), make: f('Toyota '), model: f('Prius') },
+    }));
+    assert.deepEqual(r.receiptVehicle, { vin: 'JTDKB20U093', plate: null, year: 2009, make: 'Toyota', model: 'Prius' });
   });
 });

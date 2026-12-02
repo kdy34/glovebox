@@ -9,6 +9,13 @@ describe('attachmentLink', () => {
   it('is an update of attachments with only record_id', () => {
     assert.deepEqual(attachmentLink('att-1', 'rec-1'), { id: 'att-1', table: 'attachments', operation: 'update', payload: { record_id: 'rec-1' } });
   });
+
+  // T122: a draft moved to another vehicle takes its receipt image along.
+  it('carries vehicle_id when the record was moved to another vehicle', () => {
+    assert.deepEqual(attachmentLink('att-1', 'rec-1', 'veh-2'), {
+      id: 'att-1', table: 'attachments', operation: 'update', payload: { record_id: 'rec-1', vehicle_id: 'veh-2' },
+    });
+  });
 });
 
 describe('extractionCorrections', () => {

@@ -1,5 +1,15 @@
 // Post-processing of a validated draft (contracts/edge-functions.md step 8).
-import type { ExtractionDraft } from './schema.ts';
+import { type ExtractionDraft, SCHEMA_VERSION } from './schema.ts';
+
+/**
+ * The version names our contract; the model can't know it (the steering schema can't pin an
+ * integer const), so stamp it before validation rather than trust it (T122 live check).
+ */
+export function stampVersion(output: unknown): unknown {
+  return output && typeof output === 'object' && !Array.isArray(output)
+    ? { ...(output as Record<string, unknown>), schema_version: SCHEMA_VERSION }
+    : output;
+}
 
 /** Recomputes the totals check and tidies warnings. Returns a new draft. */
 export function postProcess(draft: ExtractionDraft): ExtractionDraft {

@@ -36,7 +36,10 @@ Deno.test('Gemini response schema keeps the shape: required keys, nullability, e
   // deno-lint-ignore no-explicit-any -- walking the generated schema
   const s = geminiResponseSchema() as any;
   assertEquals(s.type, 'OBJECT');
-  assertEquals([...s.required].sort(), ['fields', 'is_receipt', 'line_items', 'schema_version', 'warnings']);
+  assertEquals([...s.required].sort(), ['fields', 'is_receipt', 'line_items', 'schema_version', 'vehicle', 'warnings']);
+  // v2 (T121/T122): the printed date and the vehicle block are asked for.
+  assertEquals(s.properties.fields.properties.performed_on_text.properties.value, { type: 'STRING', nullable: true });
+  assertEquals(Object.keys(s.properties.vehicle.properties), ['vin', 'plate', 'year', 'make', 'model']);
   assertEquals(s.properties.fields.properties.odometer.properties.value, { type: 'INTEGER', nullable: true });
   const cat = s.properties.fields.properties.suggested_category.properties.value;
   assertEquals(cat.type, 'STRING');
@@ -49,12 +52,13 @@ Deno.test('Gemini response schema keeps the shape: required keys, nullability, e
 Deno.test('server Zod schema rejects extra keys and over-long strings', () => {
   const f = <T>(value: T) => ({ value, confidence: 0.9 });
   const draft = {
-    schema_version: 1, is_receipt: true,
+    schema_version: 2, is_receipt: true,
     fields: {
-      shop_name: f('x'), shop_address: f(null), performed_on: f('2026-06-01'), odometer: f(null),
+      shop_name: f('x'), shop_address: f(null), performed_on: f('2026-06-01'), performed_on_text: f(null), odometer: f(null),
       subtotal_cents: f(100), tax_cents: f(0), total_cents: f(100), suggested_category: f(null),
       suggested_title: f(null), is_diy_purchase: f(null),
     },
+    vehicle: { vin: f(null), plate: f(null), year: f(null), make: f(null), model: f(null) },
     line_items: [], warnings: [],
   };
   assert(ReceiptExtractionDraft.safeParse(draft).success);
@@ -75,12 +79,13 @@ Deno.test('Gemini response schema has no length, pattern, bound or count constra
 Deno.test('the bounds dropped from the Gemini schema are still enforced by Zod', () => {
   const f = <T>(value: T) => ({ value, confidence: 0.9 });
   const base = {
-    schema_version: 1, is_receipt: true,
+    schema_version: 2, is_receipt: true,
     fields: {
-      shop_name: f('x'), shop_address: f(null), performed_on: f('2026-06-01'), odometer: f(null),
+      shop_name: f('x'), shop_address: f(null), performed_on: f('2026-06-01'), performed_on_text: f(null), odometer: f(null),
       subtotal_cents: f(100), tax_cents: f(0), total_cents: f(100), suggested_category: f(null),
       suggested_title: f(null), is_diy_purchase: f(null),
     },
+    vehicle: { vin: f(null), plate: f(null), year: f(null), make: f(null), model: f(null) },
     line_items: [], warnings: [],
   };
   const item = { item_type: 'part', description: 'x', quantity: 1, unit_price_cents: 1, amount_cents: 1, confidence: 0.9 };

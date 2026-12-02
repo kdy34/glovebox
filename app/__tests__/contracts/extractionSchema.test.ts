@@ -32,12 +32,13 @@ describe('T046 receipt extraction schema contract', () => {
   it('a valid draft parses; extra keys and a wrong schema_version are rejected', () => {
     const field = <T>(value: T) => ({ value, confidence: 0.9 });
     const draft = {
-      schema_version: 1,
+      schema_version: 2,
       is_receipt: true,
       fields: {
         shop_name: field("Joe's Auto"),
         shop_address: field(null),
         performed_on: field('2026-06-01'),
+        performed_on_text: field('06/01/2026'),
         odometer: field(150000),
         subtotal_cents: field(6495),
         tax_cents: field(312),
@@ -46,6 +47,7 @@ describe('T046 receipt extraction schema contract', () => {
         suggested_title: field('Oil change'),
         is_diy_purchase: field(false),
       },
+      vehicle: { vin: field(null), plate: field(null), year: field(2009), make: field('Toyota'), model: field('Prius') },
       line_items: [
         {
           item_type: 'part',
@@ -60,6 +62,8 @@ describe('T046 receipt extraction schema contract', () => {
     };
     assert.equal(ReceiptExtractionDraft.safeParse(draft).success, true);
     assert.equal(ReceiptExtractionDraft.safeParse({ ...draft, extra: 1 }).success, false);
-    assert.equal(ReceiptExtractionDraft.safeParse({ ...draft, schema_version: 2 }).success, false);
+    assert.equal(ReceiptExtractionDraft.safeParse({ ...draft, schema_version: 1 }).success, false, 'v1 is gone');
+    const { vehicle: _v, ...noVehicle } = draft;
+    assert.equal(ReceiptExtractionDraft.safeParse(noVehicle).success, false, 'v2 requires the vehicle block');
   });
 });

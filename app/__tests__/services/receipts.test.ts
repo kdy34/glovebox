@@ -48,12 +48,13 @@ import { ReceiptError, discardReceipt, extractReceipt, prepareReceipt, savedReco
 
 const f = <T,>(value: T, confidence = 0.9) => ({ value, confidence });
 const validDraft = {
-  schema_version: 1, is_receipt: true,
+  schema_version: 2, is_receipt: true,
   fields: {
-    shop_name: f('Shop'), shop_address: f(null, 0), performed_on: f('2026-06-01'), odometer: f(null, 0),
+    shop_name: f('Shop'), shop_address: f(null, 0), performed_on: f('2026-06-01'), performed_on_text: f(null, 0), odometer: f(null, 0),
     subtotal_cents: f(100), tax_cents: f(0), total_cents: f(100), suggested_category: f('oil_change'),
     suggested_title: f('Oil'), is_diy_purchase: f(false),
   },
+  vehicle: { vin: f(null, 0), plate: f(null, 0), year: f(null, 0), make: f(null, 0), model: f(null, 0) },
   line_items: [], warnings: [],
 };
 const prepared = { uri: 'file:///x.jpg', mimeType: 'image/jpeg' as const, bytes: new Uint8Array([1, 2, 3]).buffer, sha256: 'ab01' };
@@ -135,7 +136,7 @@ describe('extractReceipt', () => {
     expect(r.draft.fields.shop_name.value).toBe('Shop');
   });
   it('an invalid draft is untrusted output → provider_error', async () => {
-    mockInvoke.mockResolvedValue({ data: { extraction_id: 'ext-1', draft: { ...validDraft, schema_version: 2 } }, error: null });
+    mockInvoke.mockResolvedValue({ data: { extraction_id: 'ext-1', draft: { ...validDraft, schema_version: 1 } }, error: null });
     expect(await code(extractReceipt('att-1', 'veh-1'))).toBe('provider_error');
   });
   it.each([

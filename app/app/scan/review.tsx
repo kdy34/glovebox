@@ -97,9 +97,9 @@ export default function ScanReview() {
           ) : null}
         </View>
       }
-      onSaved={() => {
+      onSaved={(_id, savedVehicleId) => {
         dropScanSession(key);
-        router.replace(`/vehicle/${session.vehicleId}`);
+        router.replace(`/vehicle/${savedVehicleId}`);
       }}
       onCancel={leave}
     />

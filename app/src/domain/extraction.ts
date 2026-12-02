@@ -17,7 +17,16 @@ export interface DraftItem {
 }
 
 /** Form flags: a field key, or `item:<id>` for a line item. */
-export type FormFlag = 'category' | 'performed_on' | 'odometer' | 'shop_name' | 'shop_address' | 'is_diy' | 'tax_cents' | `item:${string}`;
+export type FormFlag = 'vehicle' | 'category' | 'performed_on' | 'odometer' | 'shop_name' | 'shop_address' | 'is_diy' | 'tax_cents' | `item:${string}`;
+
+/** The vehicle a receipt names (contract v2, T122). Values only; matching is in vehicleMatch.ts. */
+export interface ReceiptVehicleInfo {
+  vin: string | null;
+  plate: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+}
 
 export interface DraftForm {
   kind: RecordKind;
@@ -35,6 +44,8 @@ export interface DraftForm {
   /** Fields to check, in the order they appear in the form. */
   flags: FormFlag[];
   warnings: ExtractionDraft['warnings'];
+  /** T122: the vehicle printed on the receipt, for the mismatch warning. */
+  receiptVehicle: ReceiptVehicleInfo;
 }
 
 // DB limits (data-model.md): shop_name ≤ 120, shop_address ≤ 240, title ≤ 120, description 1–200.
@@ -49,7 +60,34 @@ const FIELD_FLAG: Record<string, FormFlag> = {
   is_diy_purchase: 'is_diy',
   tax_cents: 'tax_cents',
 };
-const FLAG_ORDER: readonly FormFlag[] = ['category', 'performed_on', 'odometer', 'shop_name', 'shop_address', 'is_diy'];
+const FLAG_ORDER: readonly FormFlag[] = ['vehicle', 'category', 'performed_on', 'odometer', 'shop_name', 'shop_address', 'is_diy'];
+
+/** T121: AI warnings → the form fields they concern (flagged whatever the confidence). */
+const WARNING_FLAGS: Partial<Record<ExtractionDraft['warnings'][number], FormFlag[]>> = {
+  date_ambiguous: ['performed_on'],
+  totals_mismatch: ['tax_cents'],
+  multiple_vehicles: ['vehicle'],
+};
+
+/**
+ * T121: a date printed only in digits (06/01/2026, 6-1-26, 06.01.2026) whose first two parts are
+ * both 12 or less and differ can be read either way. v1 is US-only: read it MM/DD.
+ * Returns the YYYY-MM-DD reading, or null when the text isn't ambiguous.
+ */
+export function ambiguousUsDate(text: string | null): string | null {
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\s*$/.exec(text ?? '');
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a < 1 || b < 1 || a > 12 || b > 12 || a === b) return null;
+  const year = m[3]!.length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  return `${year}-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`;
+}
+
+const clean = (s: string | null) => {
+  const v = (s ?? '').replace(/\s+/g, ' ').trim();
+  return v ? v : null;
+};
 
 function normalizeItem(li: ExtractionDraft['line_items'][number], id: string): { item: DraftItem; suspect: boolean } {
   let itemType: ItemType = li.item_type;
@@ -88,11 +126,16 @@ export function draftToForm(
   if (!cat) flags.add('category');
 
   let performedOn = f.performed_on.value ?? '';
+  const usReading = ambiguousUsDate(f.performed_on_text.value);
+  if (usReading) {
+    performedOn = usReading;
+    flags.add('performed_on');
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(performedOn) || performedOn > opts.today) {
     performedOn = opts.today;
     flags.add('performed_on');
   }
-  if (draft.warnings.includes('date_ambiguous')) flags.add('performed_on');
+  for (const w of draft.warnings) for (const flag of WARNING_FLAGS[w] ?? []) flags.add(flag);
 
   const odo = f.odometer.value;
   const odometer = odo !== null && odo > 0 ? String(odo) : '';
@@ -117,6 +160,16 @@ export function draftToForm(
     flags.add('is_diy');
   }
 
+  const v = draft.vehicle;
+  const vin = (v.vin.value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const receiptVehicle: ReceiptVehicleInfo = {
+    vin: vin || null,
+    plate: clean(v.plate.value),
+    year: v.year.value,
+    make: clean(v.make.value),
+    model: clean(v.model.value),
+  };
+
   const title = cut(f.suggested_title.value, 120) || null;
   const total = f.total_cents.value;
 
@@ -134,6 +187,7 @@ export function draftToForm(
     items,
     flags: [...FLAG_ORDER.filter((k) => flags.has(k)), ...itemFlags, ...(flags.has('tax_cents') ? ['tax_cents' as const] : [])],
     warnings: [...draft.warnings],
+    receiptVehicle,
   };
 }
 

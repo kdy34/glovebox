@@ -49,3 +49,54 @@ describe('toMiles', () => {
     assert.equal(toMiles(100, 'mi'), 100);
   });
 });
+
+// ═══ T122 — FR-036: implausible odometer on a record (review and record form) ═══
+import { checkRecordOdometer, modelYearCeiling } from '../../src/domain/odometer.ts';
+
+describe('T122 modelYearCeiling', () => {
+  it('30,000 mi per year of age, the model year counting as one', () => {
+    assert.equal(modelYearCeiling(2026, 'mi', '2026-12-01'), 30_000);
+    assert.equal(modelYearCeiling(2027, 'mi', '2026-12-01'), 30_000, 'next model year sold early: still one year');
+    assert.equal(modelYearCeiling(2009, 'mi', '2026-12-01'), 18 * 30_000);
+  });
+  it('48,000 km per year for km vehicles', () => {
+    assert.equal(modelYearCeiling(2025, 'km', '2026-03-01'), 2 * 48_000);
+  });
+});
+
+describe('T122 checkRecordOdometer', () => {
+  const r = (value: number, readOn: string, isExcluded = false): Reading => ({ value, unit: 'mi', readOn, isExcluded });
+  const sonata = { year: 2026, unit: 'mi' as const };
+  const old = { year: 2009, unit: 'mi' as const };
+
+  it('the walkthrough case: 150,123 mi on a 2026 car is above the model-year ceiling', () => {
+    assert.deepEqual(checkRecordOdometer([], { value: 150_123, readOn: '2026-06-01' }, sonata, '2026-12-01'), {
+      ok: false, warning: 'above_model_year', ceiling: 30_000,
+    });
+  });
+
+  it('below a reading on an earlier date', () => {
+    assert.deepEqual(checkRecordOdometer([r(152_000, '2026-05-01')], { value: 150_123, readOn: '2026-06-01' }, old, '2026-12-01'), {
+      ok: false, warning: 'below_earlier', previous: 152_000, previousOn: '2026-05-01',
+    });
+  });
+
+  it('above a reading on a later date', () => {
+    assert.deepEqual(checkRecordOdometer([r(149_000, '2026-07-01')], { value: 150_123, readOn: '2026-06-01' }, old, '2026-12-01'), {
+      ok: false, warning: 'above_later', next: 149_000, nextOn: '2026-07-01',
+    });
+  });
+
+  it('fits the timeline and the model year: ok', () => {
+    const history = [r(149_000, '2026-05-01'), r(151_000, '2026-07-01')];
+    assert.deepEqual(checkRecordOdometer(history, { value: 150_123, readOn: '2026-06-01' }, old, '2026-12-01'), { ok: true });
+  });
+
+  it('excluded readings are ignored', () => {
+    assert.deepEqual(checkRecordOdometer([r(160_000, '2026-05-01', true)], { value: 150_123, readOn: '2026-06-01' }, old, '2026-12-01'), { ok: true });
+  });
+
+  it('no model year known: only the timeline is checked', () => {
+    assert.deepEqual(checkRecordOdometer([], { value: 150_123, readOn: '2026-06-01' }, { year: null, unit: 'mi' }, '2026-12-01'), { ok: true });
+  });
+});

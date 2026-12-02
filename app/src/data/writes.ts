@@ -37,9 +37,14 @@ export function profileUpdate(userId: string, fields: ProfileFields): NewOutboxE
   return { id: userId, table: 'profiles', operation: 'update', payload: { ...fields } };
 }
 
-/** US2: link the receipt image to the record it became (a partial update; RLS checks ownership). */
-export function attachmentLink(attachmentId: string, recordId: string): NewOutboxEntry {
-  return { id: attachmentId, table: 'attachments', operation: 'update', payload: { record_id: recordId } };
+/**
+ * US2: link the receipt image to the record it became (a partial update; RLS checks ownership).
+ * T122: when the draft was moved to another vehicle, the image moves with it.
+ */
+export function attachmentLink(attachmentId: string, recordId: string, movedToVehicleId?: string): NewOutboxEntry {
+  const payload: Record<string, unknown> = { record_id: recordId };
+  if (movedToVehicleId) payload.vehicle_id = movedToVehicleId;
+  return { id: attachmentId, table: 'attachments', operation: 'update', payload };
 }
 
 /**

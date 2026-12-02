@@ -6,7 +6,7 @@ import { isPro, loadServerConfig, type ServerConfig } from '../_shared/config.ts
 import { handle, HttpError, json } from '../_shared/errors.ts';
 import { MAX_RECEIPT_BYTES, matchesMime, RECEIPT_MIME } from '../_shared/files.ts';
 import { createGeminiProvider } from '../_shared/ai/gemini.ts';
-import { isUnreadable, lowConfidenceFields, postProcess } from '../_shared/ai/postprocess.ts';
+import { isUnreadable, lowConfidenceFields, postProcess, stampVersion } from '../_shared/ai/postprocess.ts';
 import { SYSTEM_PROMPT } from '../_shared/ai/prompt.ts';
 import { type AiProvider, ProviderError, type ProviderErrorKind } from '../_shared/ai/provider.ts';
 import { geminiResponseSchema, ReceiptExtractionDraft } from '../_shared/ai/schema.ts';
@@ -125,14 +125,16 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
     }
 
     const started = Date.now();
-    const fail = async (code: 'not_a_receipt' | 'unreadable' | ProviderErrorKind, refund: boolean, cause?: unknown): Promise<never> => {
+    const fail = async (
+      code: 'not_a_receipt' | 'unreadable' | ProviderErrorKind, refund: boolean, cause?: unknown, issues?: string[],
+    ): Promise<never> => {
       // T114: one diagnosable line per failure. No key, image or model text (ProviderError carries none).
       const pe = cause instanceof ProviderError ? cause : undefined;
       console.error('extract-receipt', JSON.stringify({
         event: 'extract-receipt.failed', extraction_id: row.id, kind: code, model: provider.model,
         latency_ms: Date.now() - started, http_status: pe?.httpStatus ?? null, google_status: pe?.googleStatus ?? null,
         reason: pe?.reason ?? null, quota_id: pe?.quotaId ?? null, quota_value: pe?.quotaValue ?? null,
-        retry_delay: pe?.retryDelay ?? null, detail: pe?.message ?? (cause instanceof Error ? cause.name : null), refunded: refund,
+        retry_delay: pe?.retryDelay ?? null, issues: issues ?? null, detail: pe?.message ?? (cause instanceof Error ? cause.name : null), refunded: refund,
       }));
       await admin
         .from('receipt_extractions')
@@ -159,8 +161,12 @@ export function createHandler(deps: ExtractReceiptDeps = {}) {
     }
 
     // 8. validate (untrusted), then post-process
-    const parsed = ReceiptExtractionDraft.safeParse(output);
-    if (!parsed.success) return await fail('invalid_output', true);
+    const parsed = ReceiptExtractionDraft.safeParse(stampVersion(output));
+    if (!parsed.success) {
+      // Schema paths and Zod codes only (e.g. "fields.shop_name.value:too_big"): never the values.
+      const issues = parsed.error.issues.slice(0, 10).map((i) => `${i.path.join('.')}:${i.code}`);
+      return await fail('invalid_output', true, undefined, issues);
+    }
     if (!parsed.data.is_receipt) return await fail('not_a_receipt', false);
     if (isUnreadable(parsed.data)) return await fail('unreadable', false);
     const draft = postProcess(parsed.data);

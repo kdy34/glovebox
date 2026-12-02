@@ -16,6 +16,8 @@ jest.mock('@/data/sync', () => ({ enqueue: (e: unknown) => mockEnqueue(e) }));
 const mockSave = jest.fn(async (_args: unknown) => undefined);
 jest.mock('@/data/repositories/records', () => ({ RecordSaveError: class extends Error {} }));
 jest.mock('@/data/queries', () => ({
+  useVehicles: () => ({ data: [] }),
+  useOdometerReadings: () => ({ data: [] }),
   useSaveRecord: () => ({ mutateAsync: mockSave, isPending: false }),
   useDeleteRecord: () => ({ mutateAsync: jest.fn() }),
   useRecord: () => ({ data: undefined }),
@@ -57,13 +59,14 @@ test('no line items and no total: not saved, the user is told why', async () => 
 
 test('a fuel receipt with only a total is prefilled and saves', async () => {
   const draft = draftToForm({
-    schema_version: 1, is_receipt: true,
+    schema_version: 2, is_receipt: true,
     fields: {
-      shop_name: f('Shell'), shop_address: f(null, 0), performed_on: f('2026-06-01'), odometer: f(null, 0),
+      shop_name: f('Shell'), shop_address: f(null, 0), performed_on: f('2026-06-01'), performed_on_text: f(null, 0), odometer: f(null, 0),
       subtotal_cents: f(null, 0), tax_cents: f(null, 0), total_cents: f(4210), suggested_category: f('fuel' as const),
       suggested_title: f('Fuel'), is_diy_purchase: f(false),
     },
-    line_items: [], warnings: [],
+    vehicle: { vin: f(null, 0), plate: f(null, 0), year: f(null, 0), make: f(null, 0), model: f(null, 0) },
+  line_items: [], warnings: [],
   }, [], { today: '2026-06-10', newId: () => 'x' });
   await render(<RecordForm vehicleId="v1" receipt={{ attachmentId: 'a', extractionId: 'e', draft }} onSaved={jest.fn()} onCancel={jest.fn()} />, { wrapper });
   expect(screen.getByDisplayValue('$42.10')).toBeTruthy();

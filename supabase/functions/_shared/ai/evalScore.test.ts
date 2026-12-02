@@ -5,13 +5,14 @@ import type { ExtractionDraft } from './schema.ts';
 
 const f = <T>(value: T, confidence = 0.9) => ({ value, confidence });
 const draft = (fields: Partial<ExtractionDraft['fields']> = {}, items: ExtractionDraft['line_items'] = []): ExtractionDraft => ({
-  schema_version: 1,
+  schema_version: 2,
   is_receipt: true,
   fields: {
-    shop_name: f("JOE'S AUTO"), shop_address: f(null, 0), performed_on: f('2026-06-01'), odometer: f(150123),
+    shop_name: f("JOE'S AUTO"), shop_address: f(null, 0), performed_on: f('2026-06-01'), performed_on_text: f(null, 0), odometer: f(150123),
     subtotal_cents: f(6495), tax_cents: f(312), total_cents: f(6807), suggested_category: f('oil_change' as const),
     suggested_title: f('Oil change'), is_diy_purchase: f(false), ...fields,
   },
+  vehicle: { vin: f(null, 0), plate: f(null, 0), year: f(null, 0), make: f(null, 0), model: f(null, 0) },
   line_items: items,
   warnings: [],
 });

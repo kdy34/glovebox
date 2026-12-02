@@ -63,3 +63,44 @@ export function checkNewReading(readings: readonly Reading[], next: NewReading):
   }
   return { ok: true };
 }
+
+// ─── FR-036 (T122): odometer on a record ───────────────────────────────────
+
+/** Per year of age, model year counting as one year. Generous: few cars pass it honestly. */
+const CEILING_PER_YEAR: Record<DistanceUnit, number> = { mi: 30_000, km: 48_000 };
+
+export function modelYearCeiling(modelYear: number, unit: DistanceUnit, today: string): number {
+  const age = Math.max(1, Number(today.slice(0, 4)) - modelYear + 1);
+  return age * CEILING_PER_YEAR[unit];
+}
+
+export type RecordOdometerCheck =
+  | { ok: true }
+  | { ok: false; warning: 'below_earlier'; previous: number; previousOn: string }
+  | { ok: false; warning: 'above_later'; next: number; nextOn: string }
+  | { ok: false; warning: 'above_model_year'; ceiling: number };
+
+/**
+ * A warning, never a block. `readings` are the vehicle's other readings (leave out the one
+ * linked to the record being edited); values are in the vehicle's unit.
+ */
+export function checkRecordOdometer(
+  readings: readonly Reading[],
+  entry: { value: number; readOn: string },
+  vehicle: { year: number | null; unit: DistanceUnit },
+  today: string,
+): RecordOdometerCheck {
+  const history = sortedIncluded(readings);
+  const miles = toMiles(entry.value, vehicle.unit);
+  const before = history.filter((r) => r.readOn <= entry.readOn).at(-1);
+  if (before && miles < toMiles(before.value, before.unit)) {
+    return { ok: false, warning: 'below_earlier', previous: before.value, previousOn: before.readOn };
+  }
+  const after = history.find((r) => r.readOn > entry.readOn && miles > toMiles(r.value, r.unit));
+  if (after) return { ok: false, warning: 'above_later', next: after.value, nextOn: after.readOn };
+  if (vehicle.year !== null) {
+    const ceiling = modelYearCeiling(vehicle.year, vehicle.unit, today);
+    if (entry.value > ceiling) return { ok: false, warning: 'above_model_year', ceiling };
+  }
+  return { ok: true };
+}

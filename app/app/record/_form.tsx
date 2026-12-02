@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { formatCents, lineAmountCents } from '@/domain/money';
 import { recordAmounts } from '@/domain/recordAmounts';
 import { SERVICE_CATEGORIES, EXPENSE_CATEGORIES, categoryLabelKey, kindOf, type Category, type RecordKind } from '@/domain/categories';
-import { useSaveRecord, useRecord, useLineItems, useDeleteRecord, useVehicle, useRecords } from '@/data/queries';
+import { useSaveRecord, useRecord, useLineItems, useDeleteRecord, useVehicle, useVehicles, useRecords, useOdometerReadings } from '@/data/queries';
 import { correctedFields, formTotalsMismatch, type DraftForm, type FormFlag } from '@/domain/extraction';
 import { findLikelyDuplicate } from '@/domain/duplicates';
 import { enqueue } from '@/data/sync';
@@ -19,6 +19,9 @@ import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
 import { newId } from '@/data/ids';
 import { todayLocal } from '@/domain/dates';
+import { matchVehicle, type ReceiptVehicle } from '@/domain/vehicleMatch';
+import { checkRecordOdometer, type DistanceUnit, type Reading } from '@/domain/odometer';
+import { formatDueDate, formatDistance, vehicleLabel } from '@/features/reminders/format';
 
 /** A record that starts from a receipt scan (T057). */
 export interface ReceiptContext {
@@ -34,7 +37,8 @@ export interface ReceiptContext {
 interface Props {
   vehicleId?: string;
   recordId?: string;
-  onSaved: (id: string) => void;
+  /** vehicleId: where it was saved (T122: a receipt draft can be moved to another vehicle). */
+  onSaved: (id: string, vehicleId: string) => void;
   onDeleted?: () => void;
   onCancel: () => void;
   receipt?: ReceiptContext;
@@ -144,10 +148,22 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
   const { data: existing } = useRecord(recordId ?? '');
   const { data: existingItems = [] } = useLineItems(recordId ?? '');
 
-  const vehicleId = propVehicleId ?? existing?.vehicle_id ?? '';
-  const { data: vehicle } = useVehicle(vehicleId);
-  const { data: vehicleRecords = [] } = useRecords(receipt ? vehicleId : '');
   const draft = receipt?.draft ?? null;
+  const startVehicleId = propVehicleId ?? existing?.vehicle_id ?? '';
+  // T122 (FR-035): the receipt names another vehicle → the user may move the draft there.
+  const [movedTo, setMovedTo] = useState<string | null>(null);
+  const [vehicleKept, setVehicleKept] = useState(false);
+  const vehicleId = movedTo ?? startVehicleId;
+  const { data: startVehicle } = useVehicle(startVehicleId);
+  const { data: vehicle } = useVehicle(vehicleId);
+  const { data: garage = [] } = useVehicles();
+  const { data: vehicleRecords = [] } = useRecords(receipt ? vehicleId : '');
+  const { data: odometerRows = [] } = useOdometerReadings(vehicleId);
+  const vehicleCheck = useMemo(() => {
+    if (!draft || !startVehicle || movedTo || vehicleKept) return null;
+    const r = matchVehicle(draft.receiptVehicle as ReceiptVehicle, startVehicle, garage);
+    return r.status === 'mismatch' ? r : null;
+  }, [draft, startVehicle, garage, movedTo, vehicleKept]);
 
   const today = todayLocal();
 
@@ -230,6 +246,32 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
 
   const mismatch = draft && itemized ? formTotalsMismatch(subtotalCents, taxCents, draft.receiptTotalCents) : false;
 
+  // T122 (FR-036): a warning under the odometer, never a block.
+  const unit: DistanceUnit = vehicle?.odometer_unit === 'km' ? 'km' : 'mi';
+  const odometerWarning = useMemo(() => {
+    const value = parseInt(odometer.replace(/,/g, ''), 10);
+    if (!(value > 0) || !vehicle) return null;
+    const readings: Reading[] = odometerRows
+      .filter((r) => !recordId || r.record_id !== recordId)
+      .map((r) => ({ value: r.value, unit: r.unit === 'km' ? 'km' : 'mi', readOn: r.read_on, isExcluded: r.is_excluded }));
+    const check = checkRecordOdometer(readings, { value, readOn: date }, { year: vehicle.year ?? null, unit }, today);
+    if (check.ok) return null;
+    if (check.warning === 'below_earlier') {
+      return tr('record.odometerBelowEarlier', { previous: formatDistance(check.previous, unit), date: formatDueDate(check.previousOn) });
+    }
+    if (check.warning === 'above_later') {
+      return tr('record.odometerAboveLater', { next: formatDistance(check.next, unit), date: formatDueDate(check.nextOn) });
+    }
+    return tr('record.odometerAboveModelYear', { year: vehicle.year, ceiling: formatDistance(check.ceiling, unit) });
+  }, [odometer, vehicle, odometerRows, recordId, date, unit, today, tr]);
+
+  const receiptVehicleText = (() => {
+    const rv = draft?.receiptVehicle;
+    if (!rv) return '';
+    const described = [rv.year, rv.make, rv.model].filter((x) => x !== null && x !== '').join(' ');
+    return described || (rv.vin ? tr('record.vehicleReceiptVin', { vin: rv.vin.slice(-6) }) : '');
+  })();
+
   /** The form as a DraftForm, to compare with the AI draft (corrected_fields, SC-003). */
   const currentAsDraft = (): DraftForm | null => draft && ({
     ...draft, kind, category, performedOn: date, odometer, shopName, shopAddress, isDiy, taxCents,
@@ -275,7 +317,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
     try {
       await save({ record, items: lineItems });
       // Queued after the record, so the outbox sends them in order (also offline).
-      if (receipt?.attachmentId) await enqueue(attachmentLink(receipt.attachmentId, id));
+      if (receipt?.attachmentId) await enqueue(attachmentLink(receipt.attachmentId, id, movedTo ?? undefined));
       const now = currentAsDraft();
       if (receipt?.extractionId && draft && now) {
         const corrected = correctedFields(draft, now);
@@ -283,13 +325,13 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
         const ms = receipt.latencyMs ?? 0;
         track('scan_succeeded', { latency_bucket: ms < 5000 ? '<5s' : ms <= 15000 ? '5-15s' : '>15s', corrected_fields: corrected.length });
       }
-      onSaved(id);
+      onSaved(id, vehicleId);
     } catch (err) {
       // Validation / DB errors are never queued (T097): tell the user so they can fix the record.
       Alert.alert(tr('common.error'), reportSaveError('record', err, tr(saveErrorKey(err))));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- currentAsDraft reads the same state
-  }, [vehicleId, recordId, kind, category, date, odometer, isDiy, shopName, shopAddress, subtotalCents, taxCents, totalCents, notes, items, save, tr, onSaved, receipt, draft]);
+  }, [vehicleId, movedTo, recordId, kind, category, date, odometer, isDiy, shopName, shopAddress, subtotalCents, taxCents, totalCents, notes, items, save, tr, onSaved, receipt, draft]);
 
   const handleSave = useCallback(async () => {
     if (!vehicleId) return;
@@ -340,6 +382,28 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
         footer={<Button title={tr('common.save')} onPress={() => void handleSave()} loading={isPending} />}
       >
         {header}
+        {vehicleCheck && startVehicle ? (
+          <Card accessibilityLiveRegion="polite" style={{ borderWidth: 2, borderColor: t.colors.accent }}>
+            <View style={{ gap: t.spacing.sm }}>
+              <Text variant="callout">{tr('record.vehicleMismatch', { receipt: receiptVehicleText, current: vehicleLabel(startVehicle) })}</Text>
+              {vehicleCheck.suggested ? null : <Text variant="footnote" color="textMuted">{tr('record.vehicleMismatchNoMatch')}</Text>}
+              {vehicleCheck.suggested ? (
+                <Button
+                  title={tr('record.moveToVehicle', { name: vehicleLabel(vehicleCheck.suggested) })}
+                  onPress={() => setMovedTo(vehicleCheck.suggested!.id)}
+                />
+              ) : null}
+              <Button
+                title={tr('record.keepVehicle', { name: vehicleLabel(startVehicle) })}
+                variant="secondary"
+                onPress={() => setVehicleKept(true)}
+              />
+            </View>
+          </Card>
+        ) : null}
+        {movedTo && vehicle ? (
+          <Text variant="footnote" color="textMuted" accessibilityLiveRegion="polite">{tr('record.savingToVehicle', { name: vehicleLabel(vehicle) })}</Text>
+        ) : null}
         {draft ? (
           <Card>
             <View style={{ gap: t.spacing.xs }}>
@@ -407,7 +471,8 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
           label={tr('record.odometerOptional', { label: tr('record.odometerLabel'), unit: vehicle?.odometer_unit ?? 'mi' })}
           value={odometer}
           onChangeText={(v) => { setOdometer(v); unflag('odometer'); }}
-          flagged={flags.has('odometer')}
+          flagged={flags.has('odometer') || odometerWarning !== null}
+          hint={odometerWarning ?? undefined}
           autoFocus={firstTextFlag === 'odometer'}
           keyboardType="number-pad"
           accessibilityLabel={tr('record.odometerLabel')}

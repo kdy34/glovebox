@@ -19,12 +19,13 @@ import {
 const f = <T>(value: T, confidence = 0.95) => ({ value, confidence });
 function draft(over: Record<string, unknown> = {}, fields: Record<string, unknown> = {}) {
   return {
-    schema_version: 1,
+    schema_version: 2,
     is_receipt: true,
     fields: {
       shop_name: f("Joe's Auto"),
       shop_address: f(null, 0),
       performed_on: f('2026-06-01'),
+      performed_on_text: f('Jun 1, 2026'),
       odometer: f(150123, 0.55),
       subtotal_cents: f(6495),
       tax_cents: f(312),
@@ -34,6 +35,7 @@ function draft(over: Record<string, unknown> = {}, fields: Record<string, unknow
       is_diy_purchase: f(false),
       ...fields,
     },
+    vehicle: { vin: f(null, 0), plate: f(null, 0), year: f(null, 0), make: f(null, 0), model: f(null, 0) },
     line_items: [
       { item_type: 'part', description: '5W-30', quantity: 5, unit_price_cents: 899, amount_cents: 4495, confidence: 0.97 },
       { item_type: 'labor', description: 'Labor', quantity: 1, unit_price_cents: 2000, amount_cents: 2000, confidence: 0.4 },
@@ -230,6 +232,38 @@ test('invalid output is rejected (502 invalid_output), the row fails and the sca
   const row = await lastExtraction(receipt.id);
   assertEquals([row.status, row.error_code], ['failed', 'invalid_output']);
   assertEquals(await scansUsed(A), 0, 'refunded');
+});
+
+// T122 live check: Gemini answered schema_version 1 (the steering schema can't pin an integer
+// const), so a correct v2 draft was rejected. The version is ours to stamp, not the model's.
+test('the server stamps schema_version; the model\'s value is ignored', async () => {
+  for (const v of [1, 7, undefined]) {
+    const receipt = await addReceipt(A, vehicleA);
+    const out = { ...draft(), schema_version: v };
+    const r = await call({ provider: mockProvider(out).provider, config: cfg() }, { attachment_id: receipt.id, vehicle_id: vehicleA });
+    assertEquals(r.status, 200, `schema_version ${v}`);
+    assertEquals(r.body.draft.schema_version, 2);
+  }
+});
+
+// Found in the T122 live check: a v2 draft failed validation and the log didn't say where.
+test('invalid output logs the failing schema paths and codes, never the values', async () => {
+  const receipt = await addReceipt(A, vehicleA);
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(' ')); };
+  try {
+    const bad = draft({}, { shop_name: f('SECRET-SHOP-' + 'x'.repeat(300)) });
+    await call({ provider: mockProvider(bad).provider, config: cfg() }, { attachment_id: receipt.id, vehicle_id: vehicleA });
+  } finally {
+    console.error = orig;
+  }
+  const line = lines.find((l) => l.includes('extract-receipt.failed'));
+  assert(line, 'a log line is written');
+  const entry = JSON.parse(line.slice(line.indexOf('{')));
+  assertEquals(entry.kind, 'invalid_output');
+  assertEquals(entry.issues, ['fields.shop_name.value:too_big']);
+  assertFalse(line.includes('SECRET-SHOP'), 'no model text in the log');
 });
 
 test('prompt injection: extra keys and oversized text are rejected, never echoed', async () => {

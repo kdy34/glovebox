@@ -18,6 +18,8 @@ jest.mock('@/data/ids', () => ({ newId: () => 'id-1' }));
 jest.mock('@/data/sync', () => ({ enqueue: jest.fn() }));
 jest.mock('@/data/repositories/records', () => ({ RecordSaveError: class extends Error {} }));
 jest.mock('@/data/queries', () => ({
+  useVehicles: () => ({ data: [] }),
+  useOdometerReadings: () => ({ data: [] }),
   useSaveVehicle: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useArchiveVehicle: () => ({ mutateAsync: jest.fn() }),
   useDeleteVehicle: () => ({ mutateAsync: jest.fn() }),
