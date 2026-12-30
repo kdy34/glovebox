@@ -29,6 +29,9 @@ A new user creates an account, adds a car, and logs a past service manually: dat
 3. **Given** a vehicle, **When** the user logs a service with one or more line items, **Then** the record appears on the vehicle timeline, newest first, with a total cost equal to the sum of its line items plus tax and fees.
 4. **Given** a service record, **When** the user edits or deletes it, **Then** the timeline, cost totals and reminders update immediately.
 5. **Given** the device is offline, **When** the user logs a service, **Then** it is saved locally and synced when connectivity returns, without duplicates.
+6. **Given** a new record of either type, **When** the form opens, **Then** it has no line item rows and an editable Total; typing only a total (e.g. Fuel $42.10) saves it. "Add line item" switches to itemized: once a row has a description or an amount, the Total is computed. *(Added 2026-12-30, T127.)*
+7. **Given** a line item row with an amount and no description, **When** the user taps Save, **Then** the row shows an error under its description and nothing is sent; completely blank rows are ignored. *(Added 2026-12-30, T126.)*
+8. **Given** a total of $0.00, **When** the user taps Save, **Then** the record isn't saved and a plain message asks for an amount. *(Added 2026-12-30, T127.)*
 
 ---
 
@@ -188,6 +191,8 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
   - line items (type part/labor/fee/discount, description, qty, unit price)
   - tax, total, notes
   - attachments
+
+  Line items are optional: without any, the user MUST be able to enter the total directly. Blank rows don't count as line items. A record's total MUST be more than $0.00 (checked in the app before saving). *(Amended 2026-12-30.)*
 - **FR-008**: Users MUST be able to log non-service expenses (fuel, insurance, registration, parking/tolls, other) that count toward costs.
 - **FR-009**: Users MUST be able to record odometer readings, and records carrying a mileage MUST add a reading automatically.
 - **FR-010**: Core flows MUST work offline and sync without duplicates when back online.
@@ -242,6 +247,7 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 - **FR-033**: The app MUST support light and dark mode, Dynamic Type and VoiceOver.
 - **FR-035**: When a receipt draft identifies a vehicle (full VIN, the last 6–8 VIN characters, license plate, or year/make/model) that conflicts with the vehicle the scan belongs to, the review MUST say so before Save and MUST offer to move the draft to the matching garage vehicle (when exactly one matches) or keep the current vehicle. Matching: a VIN or VIN suffix wins over year/make/model; plate is compared only when the vehicle has one; make/model compare without case or punctuation. No vehicle info, or info that matches, shows nothing (T122).
 - **FR-036**: The review and the record form MUST flag an odometer value that is lower than a reading of the same vehicle on an earlier date, higher than a reading on a later date, or above a model-year ceiling (30,000 mi per year of age, counting the model year as one year; 48,000 km for km vehicles), with the reason. It is a warning, not a block (T122).
+- **FR-037**: Users MUST never see raw database errors, codes or constraint names, in any build. Each known constraint maps to a plain message that says what to fix; anything else gets a general message. Technical detail goes only to the console and crash reporting. *(Added 2026-12-30, T129.)*
 - **FR-034**: The v1 UI MUST be in English only. All user-facing strings MUST be externalized, so that more languages (Turkish first) can be added without code changes.
 
 ### Key Entities
@@ -304,3 +310,9 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
 - Change: FR-036 added (implausible odometer: earlier/later readings, model-year ceiling; US2 AS9, T122). Source: 150,123 mi saved on a 2026 car.
 - Contract: `receipt-extraction.schema.json` v2 (`vehicle` block, `fields.performed_on_text`). 001 hasn't shipped, so the v1 schema is replaced, not versioned side by side.
 - Change (T116, 2026-12-02): FR-015's timeout went from 30 s to `app_config.ai.timeout_ms` = 25 s (measured p99 20.7 s plus margin; client 30 s), and "Enter manually instead" is available while a receipt is read.
+
+### Session 2026-12-30 (T107 walkthrough, step e)
+- Q: How is a total-only record entered? → A: Service and Expense both open with no line item row and an editable Total. "Add line item" switches to itemized. A blank row doesn't switch it, so the Total stays editable until a row has a description or an amount; removing or clearing the rows brings the Total back (US1 AS6, FR-007).
+- Q: What about an amount typed without a unit price? → A: The typed amount wins: the row becomes 1 × amount, as for receipt drafts (T128).
+- Change: a $0.00 total is blocked in the app (US1 AS8). The server still accepts it, so older or queued records aren't rejected.
+- Change: FR-037 added (no raw database errors, in development builds too).
