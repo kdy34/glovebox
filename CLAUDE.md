@@ -53,6 +53,6 @@ supabase gen types typescript --local > app/src/data/types.ts
 
 ## Status
 
-- Progress lives in `specs/001-glovebox-mvp/tasks.md` and `specs/002-vehicle-fuel-type/tasks.md`, the source of truth.
-- Last checkpoint: US1, converge T096–T108, US6 (T040–T045), US2 (T046–T058), US3 (T059–T066), T095. 002 (vehicle fuel type) T001–T016 done. Open in-app checks: 002 T012 and 001 T107 (simulator walkthroughs; T107 now also covers US3). A real Gemini run needs `GEMINI_API_KEY` in `supabase/.env.local`.
-- **Next:** T107 simulator walkthrough, then US4 cost insights (T067–T071).
+- Progress lives in `specs/001-glovebox-mvp/tasks.md`, `specs/002-vehicle-fuel-type/tasks.md` and `specs/003-launch-readiness/tasks.md`, the source of truth.
+- Last checkpoint: US1, converge T096–T108, US6 (T040–T045), US2 (T046–T058), US3 (T059–T066), T095. 002 (vehicle fuel type) T001–T016 done. T115 and T126–T129 (record form fixes) done. Spec 003 (launch readiness) is approved and planned, not started. Open in-app checks: 001 T107 (left: step e, a total-only record; step d accepted by the user 2026-12-30), 001 T114 (a corrected shop name reaching `corrected_fields`) and 002 T012. Open bugs: T124, T125 (reminder notifications). A real Gemini run needs `GEMINI_API_KEY` in `supabase/.env.local`.
+- **Next:** 003 implementation in its plan's order, test first (`specs/003-launch-readiness/tasks.md`), then US4 cost insights (T067–T071).
