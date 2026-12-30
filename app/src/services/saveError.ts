@@ -1,10 +1,12 @@
-// T102 — every save form reports failures the same way: log the real error to the console
-// and Sentry, and return the alert text (with the real error appended in development).
-import { saveErrorMessage } from '@/domain/errors';
+// T102, T129: every save form reports failures the same way. The real error goes to the console
+// and Sentry; the returned alert text is always a plain message (FR-037), in every build.
+import i18n from '@/i18n';
+import { errorCode, saveErrorKey } from '@/domain/errors';
 import { captureError } from './sentry';
 
 export function reportSaveError(context: string, err: unknown, friendly: string): string {
-  console.error(`[save:${context}]`, err);
+  console.error(`[save:${context}] ${errorCode(err)}`.trim(), err);
   captureError(err);
-  return saveErrorMessage(friendly, err, __DEV__);
+  const key = saveErrorKey(err);
+  return key ? i18n.t(key) : friendly;
 }

@@ -192,7 +192,7 @@ Purchase, restore and cancel follow store rules. Monetization can be turned off 
   - tax, total, notes
   - attachments
 
-  Line items are optional: without any, the user MUST be able to enter the total directly. Blank rows don't count as line items. A record's total MUST be more than $0.00 (checked in the app before saving). *(Amended 2026-12-30.)*
+  Line items are optional: without any, the user MUST be able to enter the total directly. Blank rows don't count as line items. A record's total MUST NOT be $0.00 (checked in the app before saving). *(Amended 2026-12-30.)*
 - **FR-008**: Users MUST be able to log non-service expenses (fuel, insurance, registration, parking/tolls, other) that count toward costs.
 - **FR-009**: Users MUST be able to record odometer readings, and records carrying a mileage MUST add a reading automatically.
 - **FR-010**: Core flows MUST work offline and sync without duplicates when back online.

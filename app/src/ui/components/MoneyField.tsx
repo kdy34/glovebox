@@ -8,10 +8,19 @@ interface Props extends Omit<TextFieldProps, 'value' | 'onChangeText'> {
   allowNegative?: boolean;
 }
 
-/** Edits text freely, commits integer cents on blur. Shows "$64.99" when not focused. */
+/**
+ * Edits text freely and commits integer cents as the user types, so tapping Save without leaving
+ * the field keeps the value (T127). Shows "$64.99" when not focused.
+ */
 export function MoneyField({ cents, onChangeCents, allowNegative, ...rest }: Props) {
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
+
+  const commit = (value: string) => {
+    // "42." is an unfinished "42.10", not an invalid amount.
+    const parsed = value.trim() === '' ? null : parseMoneyToCents(value.trim().replace(/\.$/, ''));
+    onChangeCents(parsed !== null && !allowNegative ? Math.abs(parsed) : parsed);
+  };
 
   return (
     <TextField
@@ -19,11 +28,10 @@ export function MoneyField({ cents, onChangeCents, allowNegative, ...rest }: Pro
       inputMode="decimal"
       value={focused ? text : (cents === null ? '' : formatCents(cents))}
       onFocus={() => { setText(cents === null ? '' : (cents / 100).toFixed(2)); setFocused(true); }}
-      onChangeText={setText}
+      onChangeText={(v) => { setText(v); commit(v); }}
       onBlur={() => {
         setFocused(false);
-        const parsed = text.trim() === '' ? null : parseMoneyToCents(text);
-        onChangeCents(parsed !== null && !allowNegative ? Math.abs(parsed) : parsed);
+        commit(text);
       }}
       placeholder="$0.00"
       {...rest}

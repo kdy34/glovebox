@@ -77,7 +77,7 @@ test('a failed scan is a manual form that still links the photo, with no extract
     <RecordForm vehicleId="v1" receipt={{ attachmentId: 'att-2', extractionId: null, draft: null }} onSaved={jest.fn()} onCancel={jest.fn()} />,
     { wrapper },
   );
-  await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+  await fireEvent.changeText(screen.getByLabelText('Total'), '42.10');
   await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
   const args = mockSave.mock.calls[0]![0] as { record: Record<string, unknown> };
   expect(args.record).toMatchObject({ source: 'manual', extraction_id: null });

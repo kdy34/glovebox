@@ -1,10 +1,11 @@
 // Shared record form (T037): kind, category, date, odometer, shop/DIY, line items, tax, total, notes.
 // With `receipt` (T057) it starts from an AI draft (or a failed scan): flagged fields, the
 // mismatch banner, a duplicate prompt, and on save it links the image and records corrections.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Alert, Pressable, ScrollView, View, type TextInput } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { formatCents, lineAmountCents } from '@/domain/money';
+import { prepareLineItems, withTypedAmount, type EditableItem } from '@/domain/lineItems';
 import { recordAmounts } from '@/domain/recordAmounts';
 import { SERVICE_CATEGORIES, EXPENSE_CATEGORIES, categoryLabelKey, kindOf, type Category, type RecordKind } from '@/domain/categories';
 import { useSaveRecord, useRecord, useLineItems, useDeleteRecord, useVehicle, useVehicles, useRecords, useOdometerReadings } from '@/data/queries';
@@ -13,7 +14,7 @@ import { findLikelyDuplicate } from '@/domain/duplicates';
 import { enqueue } from '@/data/sync';
 import { attachmentLink, extractionCorrections } from '@/data/writes';
 import { track } from '@/services/analytics';
-import { RecordSaveError, type LineItemInput, type RecordInput } from '@/data/repositories/records';
+import type { LineItemInput, RecordInput } from '@/data/repositories/records';
 import { Button, Card, DateField, Divider, MoneyField, Screen, Text, TextField, FormKeyboardAvoider } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 import { reportSaveError } from '@/services/saveError';
@@ -48,23 +49,15 @@ interface Props {
   initialCategory?: string;
 }
 
-type ItemType = 'part' | 'labor' | 'fee' | 'discount';
-
-interface LineItemDraft {
-  id: string;
-  item_type: ItemType;
-  description: string;
-  quantity: number;
-  unit_price_cents: number | null;
-  amount_cents: number | null;
-}
-
-function LineItemRow({ item, onChange, onRemove, flagged, autoFocus }: {
-  item: LineItemDraft;
-  onChange: (updated: LineItemDraft) => void;
+function LineItemRow({ item, onChange, onRemove, flagged, autoFocus, error, descriptionRef }: {
+  item: EditableItem;
+  onChange: (updated: EditableItem) => void;
   onRemove: () => void;
   flagged?: boolean;
   autoFocus?: boolean;
+  /** Shown under the description (T126). */
+  error?: string;
+  descriptionRef?: Ref<TextInput>;
 }) {
   const t = useTheme();
   const { t: tr } = useTranslation();
@@ -79,6 +72,9 @@ function LineItemRow({ item, onChange, onRemove, flagged, autoFocus }: {
       <View style={{ flexDirection: 'row', gap: t.spacing.sm, alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
           <TextField
+            ref={descriptionRef}
+            error={error}
+            maxLength={200}
             label={tr('record.descriptionLabel')}
             value={item.description}
             onChangeText={(v) => onChange({ ...item, description: v })}
@@ -122,7 +118,7 @@ function LineItemRow({ item, onChange, onRemove, flagged, autoFocus }: {
           <MoneyField
             label={tr('record.amountLabel')}
             cents={item.amount_cents}
-            onChangeCents={(c) => onChange({ ...item, amount_cents: c })}
+            onChangeCents={(c) => onChange(withTypedAmount(item, c))}
             allowNegative={item.item_type === 'discount'}
             accessibilityLabel={tr('record.amountLabel')}
             flagged={flagged}
@@ -131,13 +127,6 @@ function LineItemRow({ item, onChange, onRemove, flagged, autoFocus }: {
       </View>
     </View>
   );
-}
-
-function saveErrorKey(err: unknown): string {
-  if (!(err instanceof RecordSaveError)) return 'record.saveError';
-  if (err.code === '22023' || err.code === '23514') return 'record.saveInvalid';
-  if (err.code === '42501') return 'record.saveForbidden';
-  return 'record.saveError';
 }
 
 export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved, onDeleted, onCancel, receipt, header, initialCategory }: Props) {
@@ -180,7 +169,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
   const [isDiy, setIsDiy] = useState(draft?.isDiy ?? false);
   const [taxCents, setTaxCents] = useState<number | null>(draft?.taxCents ?? null);
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<LineItemDraft[]>(draft?.items ?? []);
+  const [items, setItems] = useState<EditableItem[]>(draft?.items ?? []);
   // T108: without line items the user enters the total (e.g. fuel); a draft brings the printed one.
   const [enteredTotalCents, setEnteredTotalCents] = useState<number | null>(draft && draft.items.length === 0 ? draft.receiptTotalCents : null);
   // FR-013: fields to check; a flag clears once the user edits that field.
@@ -208,7 +197,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
     if (!existingItems.length) return;
     setItems(existingItems.map((it) => ({
       id: it.id,
-      item_type: it.item_type as ItemType,
+      item_type: it.item_type as EditableItem['item_type'],
       description: it.description,
       quantity: it.quantity,
       unit_price_cents: it.unit_price_cents,
@@ -228,10 +217,14 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
     }
   };
 
-  const amounts = useMemo(() => recordAmounts({ items, taxCents, enteredTotalCents }), [items, taxCents, enteredTotalCents]);
-  const itemized = items.length > 0;
+  // T126/T127: blank rows don't count, so the Total stays editable until a row has content.
+  const { items: filledItems, missingDescription } = useMemo(() => prepareLineItems(items), [items]);
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  const descriptionInputs = useRef(new Map<string, TextInput>());
+  const amounts = useMemo(() => recordAmounts({ items: filledItems, taxCents, enteredTotalCents }), [filledItems, taxCents, enteredTotalCents]);
+  const itemized = filledItems.length > 0;
   const subtotalCents = amounts.ok ? amounts.subtotalCents : 0;
-  const totalCents = amounts.ok ? amounts.totalCents : (enteredTotalCents ?? 0);
+  const totalCents = amounts.ok ? amounts.totalCents : itemized ? 0 : (enteredTotalCents ?? 0);
 
   const addItem = () => {
     setItems((prev) => [...prev, {
@@ -275,7 +268,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
   /** The form as a DraftForm, to compare with the AI draft (corrected_fields, SC-003). */
   const currentAsDraft = (): DraftForm | null => draft && ({
     ...draft, kind, category, performedOn: date, odometer, shopName, shopAddress, isDiy, taxCents,
-    items: items.map((it) => ({ ...it, unit_price_cents: it.unit_price_cents ?? 0, amount_cents: it.amount_cents ?? 0 })),
+    items: filledItems,
   });
 
   const doSave = useCallback(async () => {
@@ -304,15 +297,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
       extraction_id: receipt?.extractionId ?? null,
     };
 
-    const lineItems: LineItemInput[] = items.map((it, i) => ({
-      id: it.id,
-      item_type: it.item_type,
-      description: it.description,
-      quantity: it.quantity,
-      unit_price_cents: it.unit_price_cents ?? 0,
-      amount_cents: it.amount_cents ?? 0,
-      position: i,
-    }));
+    const lineItems: LineItemInput[] = filledItems.map((it, i) => ({ ...it, position: i }));
 
     try {
       await save({ record, items: lineItems });
@@ -328,15 +313,21 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
       onSaved(id, vehicleId);
     } catch (err) {
       // Validation / DB errors are never queued (T097): tell the user so they can fix the record.
-      Alert.alert(tr('common.error'), reportSaveError('record', err, tr(saveErrorKey(err))));
+      Alert.alert(tr('common.error'), reportSaveError('record', err, tr('record.saveError')));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- currentAsDraft reads the same state
-  }, [vehicleId, movedTo, recordId, kind, category, date, odometer, isDiy, shopName, shopAddress, subtotalCents, taxCents, totalCents, notes, items, save, tr, onSaved, receipt, draft]);
+  }, [vehicleId, movedTo, recordId, kind, category, date, odometer, isDiy, shopName, shopAddress, subtotalCents, taxCents, totalCents, notes, filledItems, save, tr, onSaved, receipt, draft]);
 
   const handleSave = useCallback(async () => {
     if (!vehicleId) return;
+    if (missingDescription.length > 0) {
+      setSaveAttempted(true);
+      descriptionInputs.current.get(missingDescription[0]!)?.focus();
+      return;
+    }
     if (!amounts.ok) {
       if (amounts.reason === 'tax_exceeds_total') Alert.alert(tr('record.taxExceedsTitle'), tr('record.taxExceedsBody'));
+      else if (amounts.reason === 'zero_total') Alert.alert(tr('record.zeroTotalTitle'), tr('record.zeroTotalBody'));
       else Alert.alert(tr('record.noAmountTitle'), tr('record.noAmountBody'));
       return;
     }
@@ -354,7 +345,7 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
       }
     }
     await doSave();
-  }, [vehicleId, amounts, receipt, date, totalCents, isDiy, shopName, vehicleRecords, recordId, doSave, tr]);
+  }, [vehicleId, missingDescription, amounts, receipt, date, totalCents, isDiy, shopName, vehicleRecords, recordId, doSave, tr]);
 
   const handleDelete = () => {
     Alert.alert(
@@ -536,6 +527,8 @@ export default function RecordForm({ vehicleId: propVehicleId, recordId, onSaved
                   onRemove={() => setItems((prev) => prev.filter((it) => it.id !== item.id))}
                   flagged={flags.has(`item:${item.id}`)}
                   autoFocus={firstTextFlag === `item:${item.id}`}
+                  error={saveAttempted && missingDescription.includes(item.id) ? tr('record.itemNeedsDescription') : undefined}
+                  descriptionRef={(el) => { if (el) descriptionInputs.current.set(item.id, el); else descriptionInputs.current.delete(item.id); }}
                 />
               </View>
             ))}

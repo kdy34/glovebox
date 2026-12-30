@@ -31,8 +31,9 @@ describe('recordAmounts', () => {
     assert.deepEqual(recordAmounts({ items: [], taxCents: null, enteredTotalCents: -5 }), { ok: false, reason: 'no_amount' });
   });
 
-  it('a $0 total is allowed (e.g. a warranty repair)', () => {
-    assert.deepEqual(recordAmounts({ items: [], taxCents: null, enteredTotalCents: 0 }), { ok: true, subtotalCents: 0, taxCents: 0, totalCents: 0 });
+  it('a $0.00 total is refused, typed or itemized (T127)', () => {
+    assert.deepEqual(recordAmounts({ items: [], taxCents: null, enteredTotalCents: 0 }), { ok: false, reason: 'zero_total' });
+    assert.deepEqual(recordAmounts({ items: [item(0)], taxCents: null, enteredTotalCents: null }), { ok: false, reason: 'zero_total' });
   });
 
   it('missing item amounts count as 0', () => {

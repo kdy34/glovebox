@@ -75,3 +75,44 @@ test('a fuel receipt with only a total is prefilled and saves', async () => {
   expect(args.items).toEqual([]);
   expect(args.record).toMatchObject({ kind: 'expense', category: 'fuel', subtotal_cents: 4210, tax_cents: 0, total_cents: 4210 });
 });
+
+test('T127: typing a total and tapping Save at once saves it (no blur in between)', async () => {
+  await render(<RecordForm vehicleId="v1" onSaved={jest.fn()} onCancel={jest.fn()} />, { wrapper });
+  await fireEvent.press(screen.getByRole('button', { name: 'Expense' }));
+  await fireEvent(screen.getByLabelText('Total'), 'focus');
+  await fireEvent.changeText(screen.getByLabelText('Total'), '42.10');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  const args = mockSave.mock.calls[0]![0] as { record: Record<string, unknown>; items: unknown[] };
+  expect(args.record).toMatchObject({ category: 'fuel', subtotal_cents: 4210, total_cents: 4210 });
+});
+
+test('T127: a new record has no line item row, and a blank row keeps the Total editable', async () => {
+  await render(<RecordForm vehicleId="v1" onSaved={jest.fn()} onCancel={jest.fn()} />, { wrapper });
+  expect(screen.queryByLabelText('Description')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Add line item' }));
+  expect(screen.getByLabelText('Description')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Total'), '42.10');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  const args = mockSave.mock.calls[0]![0] as { record: Record<string, unknown>; items: unknown[] };
+  expect(args.items).toEqual([]);
+  expect(args.record).toMatchObject({ total_cents: 4210 });
+});
+
+test('T127: a $0.00 total is not saved, the user is told why', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await render(<RecordForm vehicleId="v1" onSaved={jest.fn()} onCancel={jest.fn()} />, { wrapper });
+  await fireEvent.changeText(screen.getByLabelText('Total'), '0');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenCalledWith('Total is $0.00', 'Enter an amount above $0.00 to save this record.');
+  alert.mockRestore();
+});
+
+test('T127: a described row without an amount shows a computed $0.00, not the total typed before', async () => {
+  await render(<RecordForm vehicleId="v1" onSaved={jest.fn()} onCancel={jest.fn()} />, { wrapper });
+  await fireEvent.changeText(screen.getByLabelText('Total'), '42.10');
+  await fireEvent.press(screen.getByRole('button', { name: 'Add line item' }));
+  await fireEvent.changeText(screen.getByLabelText('Description'), 'Oil');
+  expect(screen.queryByText('$42.10')).toBeNull();
+  expect(screen.getByText('$0.00')).toBeTruthy();
+});
