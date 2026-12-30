@@ -18,4 +18,4 @@
 
 ## Feature Readiness
 - [x] Every functional requirement maps to a scenario, edge case or success criterion
-- [ ] Owner approved the spec
+- [x] Owner approved the spec (2026-12-30, with changes now in the spec)

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `003-launch-readiness` (work lands on `main`, like 001 and 002)
 **Created**: 2026-12-30
-**Status**: Draft, waiting for owner review (no plan or tasks until approved)
+**Status**: Approved 2026-12-30 with changes (see Clarifications)
 **Input**: "AI consent before the first receipt scan (Apple guideline 5.1.2(i)): what is sent to Google Gemini and why, explicit permission, declining keeps manual entry, revocable in Settings, stored per user, server-enforced in extract-receipt. Production email: OTP emails through a custom SMTP provider on our own domain, with templates. App Review demo account: a way for Apple's reviewer to sign in without our OTP email that cannot weaken real sign-in (scoped, revocable, audited). The two follow-ups from T116: lite-model cascade evaluation (T123) and 'late draft after Enter manually'."
 
 ## Why
@@ -15,7 +15,7 @@ Three things block an App Store release, and two loose ends from T116 affect cos
 - **T116 follow-ups.** A cheaper, faster model looked as good on four synthetic receipts, which is not enough evidence to switch. And a draft that arrives after "Enter manually instead" is thrown away although the scan is counted.
 
 **Also found while writing this spec:**
-- The current AI notice says Google "processes it only to return the result to us". That is incomplete: Google's paid Gemini API terms rule out using the data to improve its products, but Google keeps prompts and outputs for 55 days to detect abuse. FR-003 corrects it.
+- The current AI notice says Google "processes it only to return the result to us". That is incomplete: Google's paid Gemini API terms rule out using the data to improve its products, but Google also logs prompts and responses for a limited time to detect abuse. FR-003 corrects it; research.md R1 quotes the terms.
 - The local database has a scan from 2026-12-02 still marked `pending`, and it was counted against the monthly limit. An interrupted scan is never closed or refunded (FR-024).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -71,6 +71,8 @@ The reviewer signs in with credentials from the App Review notes and sees a fill
 4. **Given** repeated wrong attempts, **When** the limit is reached, **Then** further attempts are refused for a while, without locking out any real user.
 5. **Given** any attempt, **When** it succeeds or fails, **Then** an audit entry records the time and outcome, never the secret.
 6. **Given** the reviewer is signed in, **When** they use the app, **Then** they see sample vehicles, records and reminders, meet the same AI consent screen as everyone else, and can test account deletion. The owner can restore the demo account afterwards.
+7. **Given** a fresh or restored demo account, **When** the reviewer first taps Scan receipt, **Then** the consent screen appears, because the demo account comes with consent not yet given.
+8. **Given** the App Review notes, **When** the reviewer follows them, **Then** they find the sign-in steps, a sample receipt image (the synthetic Joe's receipt) and numbered steps to try a scan, including what the consent screen should show.
 
 ---
 
@@ -85,8 +87,9 @@ The user taps "Enter manually instead" and starts typing. If the draft then arri
 **Acceptance Scenarios**:
 1. **Given** the user is on the manual form after leaving a scan, **When** the draft arrives, **Then** a non-blocking message offers it. No field changes, and keyboard focus doesn't move.
 2. **Given** the offer, **When** the user accepts, **Then** only empty fields are filled, nothing they typed or chose changes, and the usual flags, vehicle mismatch and odometer checks apply (001 FR-013, FR-035, FR-036).
-3. **Given** the offer, **When** the user dismisses it, or saves or leaves first, **Then** the draft is not applied and is not offered again. The scan stays counted, because the receipt was really read.
-4. **Given** the late read fails, **When** the user is on the manual form, **Then** nothing interrupts them, and a provider failure is refunded as today.
+3. **Given** a late draft with a date, shop and total, and a form where the user typed only the odometer, **When** the offer appears, **Then** it names exactly what it would fill ("Fills date, shop and total") before the user accepts. If the user then types a shop name, the list changes to "Fills date and total". If nothing is left to fill, there is no offer.
+4. **Given** the offer, **When** the user dismisses it, or saves or leaves first, **Then** the draft is not applied and is not offered again. The scan stays counted, because the receipt was really read.
+5. **Given** the late read fails, **When** the user is on the manual form, **Then** nothing interrupts them, and a provider failure is refunded as today.
 
 ---
 
@@ -128,7 +131,7 @@ The owner gets a measured answer on real receipts to one question: stay on the c
   - it can be turned off in Settings
 
   It MUST link to the Privacy Policy. Account email and other records are not sent.
-- **FR-003**: The consent screen, the AI notice and the Privacy Policy MUST agree with each other and with the provider's current terms, including that Google doesn't use the data to improve its products under the paid terms and keeps it for a limited time (55 days when this was written) to detect abuse.
+- **FR-003**: The consent screen, the AI notice and the Privacy Policy MUST agree with each other and with the provider's current terms, including that Google doesn't use the data to improve its products under the paid terms and keeps it for a limited time to detect abuse. No user-facing text may state a number of days, or make any other claim about Google's handling, unless research.md quotes the exact current wording from Google's own page with the date it was read. The quotes MUST be re-checked before each App Store submission.
 - **FR-004**: Declining MUST lead to complete manual entry. It MUST NOT reduce any other feature or trigger repeated prompts.
 - **FR-005**: Settings MUST show the current choice and let the user change it at any time. Revoking takes effect on the server immediately.
 - **FR-006**: Consent MUST be stored per user with the version of the text, the choice and the time, keeping a history of grants and revocations. Users can read only their own entries and can't alter past ones. It is included in the data export and removed with the account.
@@ -144,14 +147,15 @@ The owner gets a measured answer on real receipts to one question: stay on the c
 
 **App Review access**
 - **FR-014**: Review access MUST open exactly one pre-created demo account, fixed on the server. The request can't choose the account, and it can never create one.
-- **FR-015**: Real accounts' sign-in MUST NOT change: no universal code, no longer code lifetime, no skipped verification and no password sign-in opened up for them.
+- **FR-015**: Real accounts' sign-in MUST NOT change: no universal code, no longer code lifetime, no skipped verification. Password sign-in MUST NOT work for any account in the project, including the demo account.
 - **FR-016**: Review access MUST be off by default, expire automatically, and be switchable by the owner without an app update. Switching it off MUST also end the demo account's sessions.
 - **FR-017**: The secret MUST be long and random, stored only in a form that can't be read back, rotated for each submission, and never placed in the app or repository. Attempts MUST be rate-limited.
 - **FR-018**: Every attempt, and every switch on or off, MUST leave an audit entry that the demo account and other users can't read or change.
-- **FR-019**: The demo account MUST have the same data isolation and limits as any user, hold only made-up data, and be restorable to its starting state with one documented step.
+- **FR-019**: The demo account MUST have the same data isolation and limits as any user, hold only made-up data, and be restorable to its starting state with one documented step. Its starting state has no AI consent.
+- **FR-025**: The App Review notes MUST include the sign-in steps, the sample receipt image and steps to try a scan. The image is synthetic and names no real person.
 
 **Late draft**
-- **FR-020**: A draft that arrives after the user chose manual entry MUST be offered, never applied automatically. Accepting MUST fill only empty fields and MUST NOT overwrite anything the user typed or chose. A field still showing the form's own default (today's date, the preset category) counts as empty until the user changes it. If the user has added any line item, the draft's line items are left out. This replaces the "dropped" behavior in 001 research R15.
+- **FR-020**: A draft that arrives after the user chose manual entry MUST be offered, never applied automatically. Accepting MUST fill only empty fields and MUST NOT overwrite anything the user typed or chose. A field still showing the form's own default (today's date, the preset category) counts as empty until the user changes it. If the user has added any line item, the draft's line items are left out. The offer MUST list the fields it would fill before the user accepts, keep that list current while the user types, and fill exactly those fields. This replaces the "dropped" behavior in 001 research R15.
 - **FR-021**: The offer MUST be announced to screen readers, MUST NOT cover Save, and MUST appear at most once per scan. The scan counts once and is not refunded, whether the offer is accepted or not.
 
 **Model evaluation (extends 001 T123)**
@@ -186,6 +190,7 @@ The owner gets a measured answer on real receipts to one question: stay on the c
 - Sign in with Apple stays available but isn't enough for review: the reviewer needs an account with sample data.
 - App copy, the Privacy Policy and the consent text are drafts for the owner's review, not legal advice.
 - The Privacy Policy page itself is 001 T084, the App Privacy answers are T085 and the review notes are T086. This feature supplies their content on consent, email and review access.
+- People who use Sign in with Apple with Hide My Email get no email from us today. If we ever email them, the sending domain must first be registered with Apple's Private Email Relay, or the messages won't arrive. (Typing a relay address into email sign-in would hit the same limit.)
 - "Email me a report", marketing email and non-email notifications are out of scope.
 
 ## Clarifications
@@ -194,6 +199,11 @@ The owner gets a measured answer on real receipts to one question: stay on the c
 
 - Q: Which domain sends the emails? → A: Not bought yet. The owner buys it after checking that the App Store name is available. Until then it is the `EMAIL_DOMAIN` placeholder, and the setup stays provider-agnostic (FR-009, FR-013).
 - Q: What happens to a draft that arrives after "Enter manually instead"? → A: Offer it. Fill only empty fields and never overwrite typed ones. No refund, since the scan was really used (FR-020, FR-021).
+
+- Q (review): How does review access work? → A: A server function checks a secret against a stored hash, is rate-limited and opens a session only for the fixed demo user. Password sign-in stays off for the whole project. Rejected alternatives are in research.md R3.
+- Q (review): What does the reviewer need for a scan? → A: A sample receipt and steps in the review notes, and a demo account without consent, so the consent screen is seen (US3 AS7–8, FR-025).
+- Q (review): Do untouched defaults count as empty? → A: Yes, but the offer lists the fields it would fill before the user accepts (US4 AS3, FR-020).
+- Q (review): May user-facing text say "55 days"? → A: Not unless research quotes Google's current wording from the primary page with the date read (FR-003).
 
 ## Dependencies on the owner
 
@@ -208,4 +218,4 @@ The owner gets a measured answer on real receipts to one question: stay on the c
 - Google, abuse monitoring and the 55-day retention: https://ai.google.dev/gemini-api/docs/usage-policies
 - Supabase, custom SMTP: https://supabase.com/docs/guides/auth/auth-smtp
 
-Read through search results on 2026-12-30. Re-check the exact wording on the pages themselves during planning.
+The Google and Apple pages were read directly on 2026-12-30; exact quotes are in research.md.
