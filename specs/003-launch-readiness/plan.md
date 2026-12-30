@@ -39,6 +39,13 @@ Same stack as 001 (Expo, Supabase, Deno functions, Gemini). **No new dependencie
 - **Interrupted scans**: `close_stale_extractions`, called by the scan function and the nightly sweep.
 - **Evaluation**: `eval.ts` runs all three options on the same receipts and reports by receipt type.
 
+## Standing check: the password trigger
+
+The trigger sits on a table that Supabase owns, so an upgrade could drop it, bypass it or change the column. **Re-check it after every Supabase version change**: the CLI, the local images or the hosted project.
+
+- **CI** runs the SQL test and a real sign-up and sign-in attempt against the pinned local stack (T041, T025). Upgrades are made by changing the pinned version, so the build tests them first.
+- **CI can't see the hosted project**, which Supabase upgrades separately. After such an upgrade, repeat the password check there by hand (T038).
+
 ## Release order
 
 1. Deploy the migration, then the functions, then the app. Nothing is live yet, so there is no old app to support.
@@ -49,7 +56,8 @@ Same stack as 001 (Expo, Supabase, Deno functions, Gemini). **No new dependencie
 
 ```text
 supabase/migrations/20261230000001_launch_readiness.sql       # new
-supabase/tests/{ai_consent,review_access,stale_scans}.test.sql # new
+supabase/tests/{ai_consent,review_access,stale_scans,no_password}.test.sql # new
+.github/workflows/ci.yml                                      # job with the real Supabase stack
 supabase/functions/review-sign-in/{index,handler,index.test}.ts # new
 supabase/functions/extract-receipt/handler.ts                 # consent, stale scans
 supabase/functions/export-data/handler.ts                     # ai_consents

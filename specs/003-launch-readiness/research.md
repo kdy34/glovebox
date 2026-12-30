@@ -72,7 +72,7 @@ Private Email Relay, https://developer.apple.com/help/account/capabilities/confi
 - **Finding**: The spec review assumed password sign-in is disabled. It isn't. Supabase has one "Email" provider for both codes and passwords, and the app needs it for codes. Tested locally: `POST /signup` with a password was accepted, and a signed-in user could set a password and then sign in with it.
 - **How bad**: Low. A password set by a stranger on someone else's address stopped working once the owner confirmed with a code. So nobody can take over an account this way, but the method is open.
 - **Decision**: A `BEFORE INSERT OR UPDATE` trigger on `auth.users` that blanks `encrypted_password`. No account can ever hold a password, so password sign-in always fails.
-- **Tested** with a temporary trigger, since removed: code sign-in still worked, and password sign-in failed with 400 for both cases. The hosted project must be checked too before release (T038), because Supabase manages that schema.
+- **Tested** with a temporary trigger, since removed: code sign-in still worked, and password sign-in failed with 400 for both cases. The hosted project must be checked too before release (T038), because Supabase manages that schema, and again after every Supabase version change (plan.md, "Standing check").
 - **Alternatives**: The Password Verification hook can refuse every attempt, but it is only on the Teams and Enterprise plans. The Before User Created hook runs only at sign-up, so it misses passwords set later. Turning the Email provider off would also turn codes off.
 
 ## R5. Consent storage (FR-005 to FR-008)

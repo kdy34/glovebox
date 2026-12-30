@@ -1,7 +1,7 @@
 # Tasks: Launch readiness
 
 **Input**: `specs/003-launch-readiness/` (spec, plan, research, data-model, contracts).
-**Status**: Waiting for the owner's approval of the plan and tasks. Do not implement yet.
+**Status**: Approved 2026-12-30, with T041 added.
 **Tests**: Test-first (constitution V). A test task comes before the code that makes it pass and must fail first.
 **Format**: `- [ ] T### [P] [US#] Description with file path`. IDs are local to 003.
 
@@ -16,6 +16,7 @@
 - [ ] T004 [P] Write `supabase/tests/ai_consent.test.sql`: own rows only; no direct writes; newest row wins; an old version doesn't count; a version above the required one is refused; rows go with the account (FR-005 to FR-008).
 - [ ] T005 [P] Write `supabase/tests/review_access.test.sql`: users and anon can't read or change either table; one row only; expiry needed and capped; attempt limits; closing deletes the demo user and writes the audit; no path returns another user (FR-014 to FR-018).
 - [ ] T006 [P] Write `supabase/tests/stale_scans.test.sql`: a scan pending over 10 minutes closes and refunds once, in its own month; a newer one is left alone; a second run changes nothing (FR-024).
+- [ ] T041 Write `supabase/tests/no_password.test.sql` (FR-015): the trigger exists and is enabled; inserting a user with a password, and setting one later, both leave no usable password. Then add a CI job in `.github/workflows/ci.yml` that starts the real local Supabase stack with a pinned CLI version and runs this test together with T025, which tries password sign-up and sign-in against the real Auth service. Either one failing fails the build. The existing `db-tests` job runs the SQL test too, but it uses plain Postgres without Auth, so on its own it can't catch a Supabase upgrade. (Written with T004–T006, before T007. The CI job goes green once T025 exists.)
 - [ ] T007 Add `supabase/migrations/20261230000001_launch_readiness.sql` (data-model.md). Extend `supabase/tests/_stubs.sql` with `encrypted_password`. Apply with `supabase migration up`, not `db reset`. Regenerate `app/src/data/types.ts`.
 
 ## Phase 3: US1 — AI consent (P1)
@@ -45,7 +46,7 @@
 
 - [ ] T023 [US3] Write `supabase/functions/review-sign-in/index.test.ts`: correct credentials open the demo account; wrong secret, other real address, off, expired and deleted demo account all give the same 401; no user is ever created; limits give 429; the audit holds no secret, address or raw IP; an old token reads nothing after closing (SC-004).
 - [ ] T024 [US3] Implement `review-sign-in/{index,handler}.ts` (contracts/functions.md) and its `config.toml` entry.
-- [ ] T025 [P] [US3] Write a function test that password sign-up and password sign-in fail for every account while code sign-in works (research R4).
+- [ ] T025 [P] [US3] Write a function test that password sign-up and password sign-in fail for every account while code sign-in works (research R4). It runs in the CI job from T041 and must fail if Supabase isn't reachable, never skip.
 - [ ] T026 [US3] Write `supabase/scripts/review-access.ts` (open, restore, close, status) with made-up sample data and **no consent row**; test against local Supabase, including restore after the reviewer deletes the account.
 - [ ] T027 [P] [US3] Add `supabase/cron/review-access-expiry.sql`, and the 180-day audit cleanup to `_shared/sweep.ts`, test first.
 - [ ] T028 [US3] Add the "App Review sign-in" entry to `app/app/(auth)/sign-in.tsx`, visible only while `review_access_visible` is true; component test for both states.
@@ -78,4 +79,5 @@
 - Phase 2 blocks everything after it.
 - US1, US2 and US4 are independent. US3's scan steps need US1.
 - T022 needs T001. T036 needs T003. T038 needs the hosted project.
-- Before TestFlight: T001 to T034, T036, T038. Before submission: T039.
+- Before TestFlight: T001 to T034, T036, T038, T041.
+- After every Supabase version change (CLI, local images or the hosted project): rerun T041 and T025, and repeat the password part of T038 on the hosted project. Before submission: T039.
