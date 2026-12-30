@@ -23,3 +23,9 @@ Environment: local Supabase on Postgres 17 (T111), started with `cd app && npm r
 - Saved record: Oil change $100 on the Sonata reached Postgres (`9cb91924…`), attachment `8e506040…` linked (`record_id` set). Its date was Dec 1 (UTC "today", **T118**); corrected to 2026-11-30 through `save_record`.
 - Banner "2 changes couldn't sync": a `save_record` (Oil change $100, Sonata, 2026-11-30, saved ~8:10 PM New York on Nov 30 while Docker was down) and the link of attachment `40bfe177…` to it. Both: 5 × "fetch failed: Could not connect to the server". Never reached the server. → **T117**. Retrying both would create a second $100 oil change on Nov 30 next to `9cb91924…`.
 - A third dead entry belongs to an older test account (odometer reading for a deleted vehicle, 42501 RLS): a real rejection, correctly dead, not shown to this user.
+
+## Continued 2026-12-30
+- **T115 confirmed** by the user: Save stays visible above the number pad on the scan review.
+- **T114, partly verified**: two scans succeeded in the app (6.5 s from a RAV4, not saved; 7.3 s from Jabbar, saved as `dceb7900…`). The saved record has 2 items, total 6807, `source = ai`, and its photo is linked (239279 bytes in both places). `usage_counters.scans` went from 2 to 4, one per scan.
+- **T114, still open**: the shop-name correction is not in the database. The record says JOE'S AUTO REPAIR and `corrected_fields` is empty. The app sent `save_record` about 6 s after the Jabbar draft arrived, and there was no later edit. Possibly the name was changed on the first, unsaved draft. To repeat.
+- Found by reading the code, not yet reproduced: **T124** (the notifications switch in Settings does nothing) and **T125** (the first reminder isn't scheduled after permission is granted).
